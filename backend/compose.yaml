@@ -9,7 +9,7 @@ services:
     ports: ["127.0.0.1:3307:3306"]
     volumes: [identity-data:/var/lib/mysql]
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$${MYSQL_PASSWORD} mysql -h 127.0.0.1 -u cloro identity -e 'SELECT 1'"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 3s
       timeout: 5s
       retries: 35
@@ -23,7 +23,7 @@ services:
     ports: ["127.0.0.1:3308:3306"]
     volumes: [control-data:/var/lib/mysql]
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=$$${MYSQL_PASSWORD} mysql -h 127.0.0.1 -u cloro control -e 'SELECT 1'"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 3s
       timeout: 5s
       retries: 35

@@ -1,0 +1,8 @@
+Android completo | líneas 393/996 (39.46%) | ramas 410/1362 (30.10%)
+Lógica y adaptadores | líneas 393/430 (91.40%) | ramas 410/694 (59.08%)
+com/example/cloroapp/notifications | líneas 0/8 (0.00%) | ramas 0/6 (0.00%)
+com/example/cloroapp/repository | líneas 99/105 (94.29%) | ramas 61/84 (72.62%)
+com/example/cloroapp/model | líneas 66/67 (98.51%) | ramas 100/132 (75.76%)
+com/example/cloroapp/location | líneas 32/38 (84.21%) | ramas 19/24 (79.17%)
+com/example/cloroapp/viewmodel | líneas 157/169 (92.90%) | ramas 177/288 (61.46%)
+com/example/cloroapp/network | líneas 39/43 (90.70%) | ramas 53/160 (33.12%)

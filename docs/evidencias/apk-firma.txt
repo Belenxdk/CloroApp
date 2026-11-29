@@ -1,0 +1,18 @@
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: CN=CloroApp Evaluacion DSY1105, O=CloroApp Academica, C=CL
+Signer #1 certificate SHA-256 digest: 23146f84cbbb1a1aa3119033d2594b30d6b66471052293b6c2c5554595a55f8a
+Signer #1 certificate SHA-1 digest: 95c44075554a6d6a50fc1495dde7411a56e6c616
+Signer #1 certificate MD5 digest: 8c81710b3624754c95d1373092e20711
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 3072
+Signer #1 public key SHA-256 digest: e98da04b1717201556f65446d75a317099fc7049f07656b33891f41f2312af2d
+Signer #1 public key SHA-1 digest: c208ea19e2f510df28f04b976ecf17c33c071567
+Signer #1 public key MD5 digest: f11736b64a16725e0a3cdbe86fda26d5
+El certificado SHA-256 coincide con el alias cloro-academic del JKS.

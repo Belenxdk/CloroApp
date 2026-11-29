@@ -1,0 +1,5 @@
+POST /login -> 200
+GET /points/f300d7d2-be39-4c2b-a209-be466a5ca7ef -> 200
+GET /snapshot -> 200
+GET /points/f300d7d2-be39-4c2b-a209-be466a5ca7ef/evidence -> 200
+DELETE /session -> 204

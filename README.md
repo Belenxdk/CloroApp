@@ -1,116 +1,91 @@
-# CloroApp 2.0 — Medición de cloro en línea
+# CloroApp 2.2
 
-Renovación de la demo de Eduardo y Belén conforme a las 35 respuestas recibidas el 29/10/2026. Todos los nombres, datos y credenciales son ficticios. Las cantidades y límites son propuestas académicas a validar con el docente de DSY1105; no se presentan como condiciones confirmadas de Ariztía.
+Eduardo Aguirre Flores y Belén Conalef · DSY1105 · Duoc UC
 
-## Abrir
-1. Descomprimir en una carpeta nueva. Abrir en Android Studio la carpeta que contiene `settings.gradle.kts`, `gradlew` y `app`.
-2. Usar JDK integrado 21 e instalar SDK 37 si se solicita. Sincronizar Gradle.
-3. Seleccionar `app`, celular o emulador y pulsar Run. La demo local funciona sin Python.
-4. Iniciar sesión con una cuenta de la tabla.
+CloroApp registra cloro libre en puntos de control de granjas. Permite visualizar tendencias, investigar desviaciones, documentar acciones correctivas y exportar el histórico. Los umbrales y perfiles de demostración pertenecen al caso académico. Los valores y protocolos específicos de la empresa permanecen pendientes de validación.
 
-| Perfil | Correo | Contraseña | Granjas |
-|---|---|---|---|
-| Operario | operario1@cloro.demo | Cloro2026! | Norte |
-| Supervisor | supervisor1@cloro.demo | Cloro2026! | Norte |
-| Jefatura | jefatura1@cloro.demo | Cloro2026! | Todas |
+## Ejecutar en Windows
 
-Hay 15 usuarios. Operarios 1–3: Norte; 4–6: Centro; 7–9: Sur. Supervisores 1, 2 y 3: Norte, Centro y Sur respectivamente. Jefaturas 1, 2 y 3: todas. Los correos siguen `operarioN@cloro.demo`, `supervisorN@cloro.demo`, `jefaturaN@cloro.demo`; contraseña común ficticia `Cloro2026!`.
+Instala Android Studio, SDK 36 y Build Tools 36.0.0, JDK 21 LTS, Maven 3.9+, Git, Python 3.10+ y PowerShell 7 (recomendado). Para MySQL agrega Docker Compose v2. Abre PowerShell en el directorio raíz.
 
-## Cambios de interfaz 2.1
-Esta entrega contiene el código actualizado, sin APK. La compilación anterior corresponde a 2.0 y no valida estos cambios. Abrir el proyecto en Android Studio, sincronizar y ejecutar app.
-
-Navegación con iconos vectoriales de 30 dp y Ajustes en la barra inferior; teclado decimal; explicación de pestañas; opciones técnicas ocultas al operario; ajustes avanzados plegables; filtros de reportes plegables y botones principales de al menos 48 dp.
-
-Cámara nativa: Punto → Seguimiento → Evidencia fotográfica → Abrir cámara. Invoca la aplicación de cámara mediante ActivityResultContracts.TakePicturePreview, sin permiso directo de cámara porque la captura se delega a otra aplicación. Guarda una imagen de resolución reducida por captura en almacenamiento privado del punto. No es un adjunto sincronizado ni prueba fotográfica de alta resolución. Se muestran las tres más recientes. Cancelar no crea un archivo. Desinstalar borra las fotos.
-
-## Rangos iniciales
-Cloro libre en ppm; dos decimales visuales; sin conversión. Se conserva la precisión de entrada y se clasifica antes del redondeo.
-
-| Valor | Estado |
-|---|---|
-| Negativo, infinito o no numérico | Rechazado |
-| Menor que 2 | Crítico, cloro insuficiente |
-| Desde 2 hasta menos de 3 | Advertencia, cloro insuficiente |
-| Desde 3 hasta 5 inclusive | Normal |
-| Mayor que 5 hasta 6 inclusive | Advertencia, cloro excesivo |
-| Mayor que 6 | Crítico, cloro excesivo |
-
-Configuración: `app/src/main/assets/company_config.json`. `pointRanges` permite excepciones por ID de punto con los cuatro límites. En modo local supervisor puede editar rangos generales y reglas desde Configuración. En API las reglas se leen del servidor al entrar y sincronizar; editar el archivo y reiniciar servidor para cambiarlas.
-
-## Flujo para probar
-1. Operario1: Puntos → P01 → Control → guardar 1,50. Se genera alerta crítica por cloro insuficiente.
-2. Abrir P02 y guardar 4,00. Su nombre y código deben cambiar; cada punto tiene su formulario.
-3. Pulsar Actualizar: consulta registros, no genera valores nuevos ni restaura los iniciales.
-4. Volver a P01 → Seguimiento. Escribir una verificación y acción ficticia. El protocolo sanitario concreto no está definido por la empresa: no se inventan dosis.
-5. P01 → Control → guardar 4,00 después de registrar la acción.
-6. Cerrar sesión desde Menú. Entrar como supervisor1, reconocer y validar/cerrar la alerta. El cierre requiere acción y una lectura normal reciente posterior (15 minutos configurables).
-7. Revisar Alertas con “Incluir cerradas”. Se conservan autor y fecha de cierre.
-8. Entrar como jefatura1 → Reportes: filtrar granja, punto y período; consultar mediciones, alertas y acciones; exportar CSV para Excel.
-
-En local los perfiles comparten la información de ese celular. En API, sincronizar antes de cambiar de usuario para que otro perfil/dispositivo vea los registros nuevos.
-
-## Simulación
-- Hay 3 granjas y 12 puntos, con históricos ficticios de hasta 30 días.
-- `Actualizar` solo consulta. La pantalla indica fecha de última sincronización y antigüedad de lecturas.
-- Supervisor → Configuración → Generar nueva ronda simulada registra nuevos valores en sus puntos.
-- Opcional: activar generación cada 5 minutos con app abierta en local.
-- En API, iniciar con `--auto` para rondas periódicas independientes de la app. Por defecto está desactivado para practicar cierres sin nuevas rondas imprevistas.
-- La app consulta API cada 60 segundos mientras es visible; no es push.
-
-## API REST y base académica SQLite
-Python 3.10 o posterior, sin paquetes adicionales. En CMD desde la carpeta del proyecto:
-
-```bat
-py mock_api\server.py
+```powershell
+$env:JAVA_HOME = 'C:\ruta\a\jdk-21'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:CLORO_DEMO_PASSWORD = Read-Host 'Contraseña para inicializar cuentas demo del servidor'
+$env:CLORO_SEED = 'true'
+.\scripts\CloroApp.ps1 -Accion Configurar
+.\scripts\CloroApp.ps1 -Accion Requisitos
+.\scripts\CloroApp.ps1 -Accion Bases
+.\scripts\CloroApp.ps1 -Accion Iniciar
+.\scripts\CloroApp.ps1 -Accion Verificar
+.\scripts\CloroApp.ps1 -Accion Pruebas
+.\scripts\CloroApp.ps1 -Accion Cobertura
+.\scripts\CloroApp.ps1 -Accion Compilar
 ```
 
-En emulador: cerrar sesión, desplegar Conexión, desactivar demostración local, guardar `http://10.0.2.2:8080` y entrar otra vez.
+Usa `-Accion Detener` para detener los Java iniciados por el script. Las cuentas solo se crean en una base vacía. Si se vuelve a ejecutar con una contraseña distinta, se conserva la contraseña original.
 
-En celular y PC en la misma red privada:
+### MySQL
 
-```bat
-py mock_api\server.py --host 0.0.0.0
-ipconfig
+Configura `CLORO_IDENTITY_DB_PASSWORD` y `CLORO_CONTROL_DB_PASSWORD` con valores locales distintos. Repite `Bases`, `Iniciar` y, al terminar, `Detener` con `-Base MySQL`. Compose inicia dos instancias MySQL 8.4 con volúmenes independientes. Flyway crea el esquema. H2 utiliza archivos separados bajo `data/` y las pruebas de Maven utilizan bases en memoria. Fuera del script se pueden configurar `DB_URL`, `DB_USER` y `DB_PASSWORD` por proceso. Consulta los puertos y variables en [API y persistencia](docs/API.md).
+
+### Android
+
+Abre la raíz en Android Studio, configura Gradle JDK 21 y ejecuta el módulo `app`. En un emulador selecciona **Conexión** en el login, desactiva la demo local y usa `http://10.0.2.2:8080`. En un teléfono conectado por USB y habilitado para depuración, ejecuta `adb reverse tcp:8080 tcp:8080` y configura `http://127.0.0.1:8080`. La compilación debug y la release con `-HttpAcademico` aceptan HTTP para la red de laboratorio. Una release con configuración predeterminada requiere HTTPS. Mantén Identidad en loopback al exponer Control en una red privada o tras un proxy TLS.
+
+| Rol | Cuenta de ejemplo | Operaciones |
+|---|---|---|
+| Operario | operario1@cloro.demo | Medir y registrar acciones en su granja |
+| Supervisor | supervisor1@cloro.demo | Operar, corregir, cerrar alertas y administrar puntos conectados |
+| Jefatura | jefatura1@cloro.demo | Consultar todas las granjas y exportar CSV |
+
+En modo local la contraseña común ficticia es `Cloro2026!`. En modo conectado se usa `CLORO_DEMO_PASSWORD` configurada cuando se inicializó Identidad. Existen nueve operarios, tres supervisores y tres usuarios de jefatura. La configuración de demostración local se conserva en `company_config.json`.
+
+## Flujo de operación
+
+1. Como operario, registra una lectura de 1,50 ppm en P01 y guarda. Pulsa **Actualizar** en modo conectado para sincronizar de inmediato. También se actualiza automáticamente con la app visible.
+2. En **Seguimiento**, registra la verificación y acción. Guarda una lectura normal posterior, por ejemplo 4,00 ppm. Sincroniza antes de cambiar de usuario.
+3. Como supervisor, reconoce o cierra la alerta. El cierre requiere la acción y una lectura normal reciente tomada después de ella. Las correcciones añaden una lectura vinculada a la original.
+4. En **Puntos → Administrar puntos**, crea, edita y archiva un punto como supervisor conectado. El histórico sigue visible después del archivo.
+5. Como jefatura, filtra granja, punto y período en Reportes. Exporta el CSV para abrir en Excel.
+6. Para probar trabajo offline, inicia sesión con red, activa **Sin conexión simulada**, guarda una lectura, desactiva la opción y pulsa **Actualizar**. El servidor vuelve a validar los datos al recibirlos.
+
+### Cámara, ubicación y clima
+
+En **Punto → Seguimiento**, Operario y Supervisor pueden capturar fotos con la aplicación de cámara. La foto se guarda en almacenamiento privado con la fecha y se comprime a JPEG. En modo conectado se puede enviar y recuperar evidencia por punto. Control valida sesión, rol y granja para las operaciones de evidencia.
+
+En **Punto → Control**, **Capturar ubicación opcional** solicita ubicación aproximada o precisa. Las coordenadas, la precisión y la fecha se guardan dentro de la medición y aparecen en Histórico. Se puede retirar la ubicación antes de guardar. Para el emulador, asigna una ubicación en Extended Controls y concede el permiso en la app. En un teléfono, activa ubicación y concede acceso mientras usas CloroApp.
+
+**Consultar clima de esta ubicación** envía las coordenadas recién capturadas a Open-Meteo mediante una interfaz Retrofit independiente. Presenta temperatura, humedad, precipitación, condición y hora local de la API. Es una consulta ambiental independiente del valor de cloro y la app permite guardar aunque el clima falle.
+
+## Arquitectura y tecnologías
+
+Kotlin y Jetpack Compose en Android. El `CloroViewModel` reúne estados reactivos y coordina reglas y operaciones. `CloroRepository` centraliza persistencia local, caché por servidor y usuario, cola de eventos y servicios Retrofit. OkHttp incorpora el token al servicio propio y fija tiempos de espera. El contrato retrocompatible de snapshots usa `Codec` para almacenamiento y transporte. Open-Meteo usa Gson. La cámara se delega a Android con FileProvider y la ubicación usa LocationManager.
+
+Identidad y Control son microservicios independientes Maven/Spring Boot con Java 21. Identidad valida contraseñas con BCrypt y emite sesiones opacas. Control consulta la sesión y aplica permisos y granjas antes de operar. Mantiene mediciones y alertas en la misma transacción para evitar estados intermedios. Usa Spring Data JPA para granjas, galpones, puntos, registros y eventos, y JDBC para la evidencia binaria. Cada servicio tiene su propia base de datos.
+
+[Diagramas de arquitectura, navegación, datos y relaciones](docs/DIAGRAMAS.md) · [Listado de endpoints, permisos y ejemplos](docs/API.md)
+
+## Pruebas, cobertura y APK
+
+`mvn -f backend/pom.xml test` ejecuta pruebas JUnit y pruebas HTTP con MockMvc y H2. `.\gradlew.bat :app:testDebugUnitTest` prueba el modelo Android y las integraciones Retrofit con MockWebServer. `.\gradlew.bat :app:createDebugUnitTestCoverageReport` genera informes JaCoCo HTML y XML en `app/build/reports/coverage/test/debug/`. `py scripts/resumir_cobertura.py` muestra el total y el alcance de lógica y adaptadores. Para incluir la prueba Retrofit contra servicios levantados, define `CLORO_LIVE_CONTROL_URL=http://127.0.0.1:8080` y `CLORO_DEMO_PASSWORD` antes de ejecutar `.\gradlew.bat :app:testDebugUnitTest --rerun`. Los resultados obtenidos están en el [informe final](INFORME_FINAL.md).
+
+Para generar una llave académica nueva, elige una ruta privada fuera del repositorio y deja que `keytool` solicite ambas contraseñas:
+
+```powershell
+keytool -genkeypair -alias cloro-academic -keyalg RSA -keysize 3072 -validity 3650 -storetype JKS -keystore C:\ruta-privada\CloroApp-academica.jks
+$env:CLORO_KEYSTORE = 'C:\ruta-privada\CloroApp-academica.jks'
+$env:CLORO_STORE_PASSWORD = Read-Host 'Contraseña del JKS' -MaskInput
+$env:CLORO_KEY_PASSWORD = Read-Host 'Contraseña de la llave' -MaskInput
+.\scripts\CloroApp.ps1 -Accion Firma -HttpAcademico
 ```
 
-En el celular usar `http://IP_LOCAL_DEL_PC:8080`. Permitir Python en firewall de red privada si es necesario. `10.0.2.2` es para el emulador, no para un teléfono físico.
+El script ejecuta `apksigner verify --verbose --print-certs` y copia el APK a `build/entrega` o a `-Destino`. Entrega el APK firmado y el JKS por el canal privado indicado por el docente. Comunica las contraseñas por separado. Conserva la misma llave para futuras actualizaciones del APK.
 
-Para rondas automáticas:
+## Alcance y limitaciones
 
-```bat
-py mock_api\server.py --host 0.0.0.0 --auto
-```
-
-Servidor conserva `mock_api/cloro_v2.sqlite`. Endpoints: POST /login; GET /config; GET /snapshot; POST /events; POST /simulate. Sesiones Bearer de 8 horas, permisos y granjas validados en servidor. Los eventos se aplican atómicamente y repetir un ID idéntico no duplica el registro.
-
-## Sin conexión y trazabilidad
-Cargar datos antes de perder conexión. Activar Configuración → Simular sin conexión o desconectar red. Consultar y registrar; los datos sobreviven al cierre de la app. En API, se guardan snapshot y cola juntos, separados por usuario y origen; al reconectar, Actualizar envía pendientes.
-
-Se permite entrar sin red a la API solo si ese usuario ya se autenticó en ese dispositivo/origen y hay datos guardados. Al vencer sesión o reiniciar servidor, entrar nuevamente con red. No se borran pendientes al salir ni cambiar de origen.
-
-Si el servidor rechaza un evento por conflicto (p. ej. otro supervisor cerró el caso), se mantiene el pendiente y se muestra el error. El MVP no incluye editor de conflictos; revisar antes de borrar datos. No prometer resolución automática de concurrencia.
-
-Mediciones originales inalterables. Supervisor puede corregir mediante nueva lectura con motivo, fecha y autor, conservando referencia al original. Cada lectura guarda estado y límites originales. Cambiar límites modifica la clasificación actual, no la clasificación registrada en el histórico. Estadísticas incluyen todos los registros de auditoría, incluidas las originales corregidas.
-
-## Alcance y límites
-- pH, temperatura y turbidez: texto opcional; no tienen validación ni alertas propias.
-- Acciones: descripción, autor, fecha/hora, punto, medición, alerta y estado de resolución. Supervisor valida al cerrar.
-- Reportes: consulta filtrada y CSV. PDF y XLSX nativo quedan como ampliaciones.
-- Notificaciones locales para operario/supervisor al detectar nuevas alertas o cambio de gravedad/tipo con la app visible; solicitar permiso en Configuración. No hay push ni servicio de fondo.
-- Se muestra antigüedad de alertas; no hay escalamiento automático a otros usuarios.
-- No hay sensores, AMINO, ERP, fotos, firmas o análisis predictivo.
-- SQLite y caché JSON son para un volumen académico pequeño; sin política de eliminación automática ni afirmación de retención empresarial.
-- Credenciales públicas demo, hashes SHA-256 de ejemplo y HTTP para red privada. Producción requeriría HTTPS, hash adaptativo, gestión real de identidades y protección adicional. No utilizar datos reales.
-- Almacenamiento `cloro_v2` separado: no migra ni borra los registros anteriores de `cloro_private`.
-
-## Desarrollo
-
-```bat
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest
-cd mock_api
-py -m unittest -v
-```
-
-Resultados efectivos y pruebas pendientes: `docs/VERIFICACION.md`. Detalle de decisiones: `docs/REQUISITOS_V2.md`.
-
-Esta entrega renueva el ZIP de la demo anterior. Se revisó que el repositorio tiene ramas independientes de Eduardo y Belén; no se han sobrescrito ni integrado automáticamente. Revisar el proyecto completo en una nueva rama antes de combinarlo con sus avances.
+- El backend Python sigue disponible como referencia histórica. No es el servidor de la versión conectada 2.2. La importación de bases SQLite antiguas requiere un procedimiento específico.
+- La cola offline funciona con una sesión iniciada. El primer login o el login posterior a un cierre de sesión requiere conexión. Los tokens de Identidad caducan a las ocho horas o con el reinicio del servicio.
+- La sincronización es periódica con la aplicación visible. Las notificaciones corresponden a alertas observadas por la app. Las fotos se comparten por acción explícita y se asocian al punto.
+- Los escenarios escolares y los resultados de ejecución se documentan en [la matriz](MATRIZ_RUBRICA.md), [el informe](INFORME_FINAL.md) y [la guía de defensa](docs/defensa/GUIA_DEFENSA.md). La planificación para Trello está en [docs/TRELLO.md](docs/TRELLO.md).

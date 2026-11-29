@@ -1,0 +1,7 @@
+[INFO] BUILD SUCCESS
+3.1.0 10 rutas; autorización Bearer documentada
+3.1.0 2 rutas; autorización Bearer documentada
+Persistencia de punto, mediciones, alerta cerrada y evidencia verificada
+BUILD SUCCESSFUL in 14s
+Verifies
+Verified using v2 scheme (APK Signature Scheme v2): true

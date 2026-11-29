@@ -1,0 +1,8 @@
+List of devices attached
+
+adb: no devices/emulators found
+Intento con Android Emulator -accel-check
+accel:
+3
+KVM requires a CPU that supports vmx or svm
+accel

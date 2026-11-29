@@ -1,0 +1,5 @@
+> Task :app:assembleRelease UP-TO-DATE
+> Task :app:testDebugUnitTest
+> Task :app:createDebugUnitTestCoverageReport
+> Task :app:assembleDebug
+BUILD SUCCESSFUL in 2m 44s
