@@ -9,11 +9,20 @@ import com.example.cloroapp.repository.CloroRepository
 import com.example.cloroapp.notifications.AlertNotifier
 import kotlinx.coroutines.*
 import org.json.JSONObject
+import com.example.cloroapp.network.WeatherRepository
+import com.example.cloroapp.network.CurrentWeather
 import java.util.UUID
 
-class CloroViewModel(app:Application):AndroidViewModel(app) {
- private val repo=CloroRepository(app)
- private val notifier=AlertNotifier(app)
+class CloroViewModel internal constructor(
+ app: Application,
+ private val repo: CloroRepository,
+ private val showAlert: (String, String, String) -> Unit,
+ private val io: CoroutineDispatcher,
+ private val clock: () -> Long = System::currentTimeMillis
+) : AndroidViewModel(app) {
+ constructor(app: Application) : this(app, CloroRepository(app), AlertNotifier(app)::show, Dispatchers.IO)
+
+ private val weatherRepository = WeatherRepository()
  var config by mutableStateOf(CompanyConfig(JSONObject(repo.configText())))
   private set
  var data by mutableStateOf(Snapshot())
@@ -35,12 +44,12 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
   private set
  var pending by mutableStateOf(0)
   private set
- var now by mutableStateOf(System.currentTimeMillis())
+ var now by mutableStateOf(clock())
   private set
  var historyDays by mutableStateOf(30)
  var autoSimulation by mutableStateOf(false)
  private var lastSimulation=0L
- init { viewModelScope.launch { while(true) { delay(1000);now=System.currentTimeMillis() } } }
+ init { viewModelScope.launch { while(true) { delay(1000);now=clock() } } }
  private fun operation(block:suspend ()->Unit) {
   if(busy)return
   viewModelScope.launch {
@@ -48,6 +57,8 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
    try {
     block()
     isError=false
+   } catch(e:CancellationException) {
+    throw e
    } catch(e:Exception) {
     message=e.message ?: "No se pudo completar la operación"
     isError=true
@@ -57,19 +68,29 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
   }
  }
  private suspend fun loadRules() {
-  val rules=withContext(Dispatchers.IO) { repo.remoteConfig() };val merged=JSONObject(config.json.toString())
-  listOf("normalMin","normalMax","criticalLow","criticalHigh","pointRanges").forEach { if(rules.has(it)) merged.put(it,rules.get(it)) };config=CompanyConfig(merged)
+  val rules=withContext(io) { repo.remoteConfig() };val merged=JSONObject(repo.defaults())
+  listOf("normalMin","normalMax","criticalLow","criticalHigh","pointRanges","staleMinutes").forEach { if(rules.has(it)) merged.put(it,rules.get(it)) };config=CompanyConfig(merged)
  }
  fun login(email:String,password:String)=operation {
-  val u=withContext(Dispatchers.IO){repo.authenticate(email,password,config)}
+  val u=withContext(io){repo.authenticate(email,password,config)}
   if(!demo)loadRules()
-  user=u;lastSimulation=System.currentTimeMillis();data=withContext(Dispatchers.IO){repo.load()}
+  user=u;lastSimulation=clock();data=withContext(io){repo.load()}
   if(demo && data.points.isEmpty())commit(detect(CloroRepository.demoSnapshot(config)))
   pending=repo.pending().size
-  if(!demo && !repo.offlineSession)sync()
-  message=if(repo.offlineSession)"Acceso local verificado · sin red. Puedes registrar pendientes." else "Bienvenido/a, ${u.name}"
+  if(!demo)sync()
+  message="Bienvenido/a, ${u.name}"
  }
- fun logout() { if(!busy) { user=null;repo.token="";data=Snapshot();autoSimulation=false;message="";isError=false } }
+ fun logout() = operation {
+  try { withContext(io) { repo.logout() } }
+  finally {
+   user = null
+   data = Snapshot()
+   autoSimulation = false
+   offline = false
+   message = ""
+   isError = false
+  }
+ }
  fun can(permission:String)=user!=null && config.allowed(role,permission)
  fun visiblePoints()=data.points.filter { it.farm in (user?.farms ?: emptyList()) }
  fun readings(id:String)=data.readings.filter { it.point==id }.sortedByDescending { it.time }
@@ -79,7 +100,7 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
  fun direction(id:String)=latest(id)?.let { config.direction(it.value,id) } ?: "Sin lectura"
  fun toggleOfflineMode(value:Boolean) { offline=value }
  private fun event(type:String,s:Snapshot)=JSONObject().put("id",UUID.randomUUID().toString()).put("type",type).put("payload",JSONObject(Codec.encode(s)))
- private suspend fun commit(s:Snapshot,e:JSONObject?=null) { withContext(Dispatchers.IO){repo.commit(s,e)};data=s;pending=repo.pending().size }
+ private suspend fun commit(s:Snapshot,e:JSONObject?=null) { withContext(io){repo.commit(s,e)};data=s;pending=repo.pending().size }
  private fun detect(s:Snapshot):Snapshot {
   val incidents=s.incidents.toMutableList()
   s.points.forEach { p->
@@ -98,14 +119,14 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
   val ids=visiblePoints().map { it.id }
   data.incidents.filter { !it.closed && it.point in ids }.forEach { i->
    val old=before.incidents.find { it.id==i.id }
-   if(old==null || old.level!=i.level || old.direction!=i.direction)notifier.show(i.id,"${if(i.level=="CRITICAL")"Crítico" else "Advertencia"} · ${i.point}",i.direction)
+   if(old==null || old.level!=i.level || old.direction!=i.direction)showAlert(i.id,"${if(i.level=="CRITICAL")"Crítico" else "Advertencia"} · ${i.point}",i.direction)
   }
  }
  private suspend fun sync() {
   if(offline) { message="Sin conexión simulada. Registros conservados localmente.";return }
   if(demo) { message="Consulta actualizada. No se generaron mediciones nuevas.";return }
-  val old=data;val remote=withContext(Dispatchers.IO){repo.flush();repo.fetch()}
-  repo.offlineSession=false;loadRules();commit(remote);notifyChanges(old);message="Sincronización completada"
+  val old=data;val remote=withContext(io){repo.flush();repo.fetch()}
+  loadRules();commit(remote);notifyChanges(old);message="Sincronización completada"
  }
  fun refresh()=operation { sync() }
  fun automaticRefresh() {
@@ -115,26 +136,27 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
  }
  fun generate()=operation {
   require(can("close")) { "Solo el supervisor puede generar rondas" };require(!offline) { "Desactive la simulación sin conexión" }
-  if(!demo) { withContext(Dispatchers.IO){repo.flush();repo.generateRemote()};sync() }
+  if(!demo) { withContext(io){repo.flush();repo.generateRemote()};sync() }
   else {
-   val old=data;val stamp=System.currentTimeMillis()
+   val old=data;val stamp=clock()
    val rs=visiblePoints().map { p->val v=listOf(1.8,2.5,3.5,4.2,5.5,6.3).random();Reading(UUID.randomUUID().toString(),p.id,v,stamp,"Simulador",status=config.level(v,p.id).name,direction=config.direction(v,p.id),limits=config.limits(p.id)) }
    commit(detect(data.copy(readings=data.readings+rs,synced=stamp)));notifyChanges(old)
   }
   lastSimulation=now;message="Nueva ronda simulada registrada"
  }
- fun saveReading(point:String,value:String,extras:String,replaces:String="",reason:String="",done:()->Unit={})=operation {
-  require(can(if(replaces.isBlank())"measure" else "correct")) { "Perfil sin permiso" };require(visiblePoints().any { it.id==point })
+ fun saveReading(point:String,value:String,extras:String,replaces:String="",reason:String="",coordinates:Coordinates?=null,done:()->Unit={})=operation {
+  require(can(if(replaces.isBlank())"measure" else "correct")) { "Perfil sin permiso" };require(visiblePoints().any { it.id==point && (it.active || replaces.isNotBlank()) }) { "Punto archivado o no asignado" }
+  require(coordinates == null || coordinates.valid()) { "Ubicación inválida" }
   val number=value.replace(',','.').toDoubleOrNull();require(number!=null && number.isFinite() && number>=0) { "Ingrese cloro válido, igual o mayor que cero" }
   if(replaces.isNotBlank()) { require(data.readings.any { it.id==replaces && it.point==point });require(reason.trim().length>=5) { "Explique el motivo de la corrección" } }
-  val r=Reading(UUID.randomUUID().toString(),point,number,System.currentTimeMillis(),user!!.id,extras.trim(),replaces,reason.trim(),config.level(number,point).name,config.direction(number,point),config.limits(point))
+  val r=Reading(UUID.randomUUID().toString(),point,number,clock(),user!!.id,extras.trim(),replaces,reason.trim(),config.level(number,point).name,config.direction(number,point),config.limits(point),coordinates)
   val old=data;commit(detect(data.copy(readings=data.readings+r)),event("reading",Snapshot(readings=listOf(r))));notifyChanges(old)
   message="Medición guardada en $point${if(!demo)" · pendiente de sincronización" else ""}";done()
  }
  fun addAction(point:String,incident:String,text:String,done:()->Unit={})=operation {
   require(can("action"));require(visiblePoints().any { it.id==point });require(text.trim().length>=5) { "Describa la verificación y acción realizada" }
   val i=data.incidents.find { it.id==incident && it.point==point && !it.closed } ?: error("Seleccione una alerta abierta")
-  val a=Action(UUID.randomUUID().toString(),incident,point,text.trim(),user!!.id,System.currentTimeMillis(),i.reading,"Pendiente de validación")
+  val a=Action(UUID.randomUUID().toString(),incident,point,text.trim(),user!!.id,clock(),i.reading,"Pendiente de validación")
   commit(data.copy(actions=data.actions+a),event("action",Snapshot(actions=listOf(a))));message="Acción guardada; falta validación del supervisor";done()
  }
  fun updateIncident(id:String,close:Boolean)=operation {
@@ -144,22 +166,56 @@ class CloroViewModel(app:Application):AndroidViewModel(app) {
    val a=data.actions.filter { it.incident==id }.maxByOrNull { it.time } ?: error("Registre una acción antes del cierre")
    require(level(old.point)==Level.NORMAL && !stale(old.point) && (latest(old.point)?.time ?: 0)>=a.time) { "Registre una medición normal reciente posterior a la acción" }
   }
-  val i=old.copy(acknowledged=true,closed=close,closedBy=if(close)user!!.id else "",closedAt=if(close)System.currentTimeMillis() else 0)
+  val i=old.copy(acknowledged=true,closed=close,closedBy=if(close)user!!.id else "",closedAt=if(close)clock() else 0)
   commit(data.copy(incidents=data.incidents.map { if(it.id==id)i else it },actions=data.actions.map { if(close && it.incident==id)it.copy(resolution="Validada por ${user!!.id}") else it }),event("incident",Snapshot(incidents=listOf(i))))
   message=if(close)"Alerta cerrada y acción validada" else "Alerta reconocida"
  }
  fun saveConfig(text:String)=operation {
   require(demo && can("close")) { "Las reglas API se administran en el servidor" }
-  val parsed=CompanyConfig(JSONObject(text));parsed.validate();withContext(Dispatchers.IO){repo.saveConfig(text)};config=parsed;commit(detect(data));message="Reglas guardadas. El histórico conserva su clasificación original."
+  val parsed=CompanyConfig(JSONObject(text));parsed.validate();withContext(io){repo.saveConfig(text)};config=parsed;commit(detect(data));message="Reglas guardadas. El histórico conserva su clasificación original."
  }
+ suspend fun weather(coordinates: Coordinates): CurrentWeather =
+  weatherRepository.current(coordinates.latitude, coordinates.longitude)
+
+ fun savePoint(id: String?, barnId: String, name: String, location: String, type: String,
+               done: () -> Unit) = operation {
+  require(!demo && can("close") && !offline) { "Conéctese como supervisor para administrar puntos" }
+  require(name.isNotBlank() && type.isNotBlank()) { "Complete nombre y tipo" }
+  withContext(io) { repo.flush(); repo.savePoint(id, barnId, name, location, type) }
+  done()
+  sync()
+  message = "Punto guardado"
+ }
+
+ fun archivePoint(id: String, done: () -> Unit) = operation {
+  require(!demo && can("close") && !offline) { "Conéctese como supervisor para administrar puntos" }
+  withContext(io) { repo.flush(); repo.archivePoint(id) }
+  done()
+  sync()
+  message = "Punto archivado. El histórico sigue disponible."
+ }
+
+ suspend fun uploadEvidence(point: String, file: java.io.File) = withContext(io) {
+  require(!demo && !offline && can("action") && visiblePoints().any { it.id == point })
+  repo.uploadEvidence(point, file)
+ }
+
+ suspend fun retrieveEvidence(point: String, folder: java.io.File) = withContext(io) {
+  require(!demo && !offline && can("action") && visiblePoints().any { it.id == point })
+  repo.retrieveEvidence(point, folder)
+ }
+
+ fun evidenceNamespace(): String = if (demo) "local" else java.security.MessageDigest
+  .getInstance("SHA-256").digest(api.toByteArray()).joinToString("") { "%02x".format(it) }
+
  fun defaultConfig()=repo.defaults()
- fun setSource(isDemo:Boolean,url:String)=operation { repo.apiUrl=url;repo.demo=isDemo;api=repo.apiUrl;demo=isDemo;user=null;repo.token="";data=Snapshot();pending=0;autoSimulation=false;config=CompanyConfig(JSONObject(repo.configText()));message="Conexión guardada. Inicie sesión." }
+ fun setSource(isDemo:Boolean,url:String)=operation { repo.apiUrl=url;repo.demo=isDemo;api=repo.apiUrl;demo=isDemo;user=null;repo.token="";data=Snapshot();pending=0;autoSimulation=false;offline=false;config=CompanyConfig(JSONObject(repo.configText()));message="Conexión guardada. Inicie sesión." }
  fun csv(kind:String="Mediciones",farm:String="",point:String="",days:Int=30):String {
   require(can("export"));val ids=visiblePoints().filter { (farm.isBlank() || it.farm==farm) && (point.isBlank() || it.id==point) }.map { it.id };val cutoff=now-days*86400000L
   val rows:List<List<Any>> = when(kind) {
    "Alertas"->listOf(listOf("id","punto","gravedad","tipo","apertura_epoch","cerrada","cierre_epoch","responsable"))+data.incidents.filter { it.point in ids && it.opened>=cutoff }.map { listOf(it.id,it.point,it.level,it.direction,it.opened,it.closed,it.closedAt,it.closedBy) }
    "Acciones"->listOf(listOf("id","punto","alerta","medicion","descripcion","autor","fecha_epoch","resolucion"))+data.actions.filter { it.point in ids && it.time>=cutoff }.map { listOf(it.id,it.point,it.incident,it.reading,it.text,it.author,it.time,it.resolution) }
-   else->listOf(listOf("id","punto","cloro_ppm","fecha_epoch","autor","estado_original","tipo","corrige","motivo","limites"))+data.readings.filter { it.point in ids && it.time>=cutoff }.map { listOf(it.id,it.point,it.value,it.time,it.author,it.status,it.direction,it.replaces,it.reason,it.limits) }
+   else->listOf(listOf("id","punto","cloro_ppm","fecha_epoch","autor","estado_original","tipo","corrige","motivo","limites","observaciones","latitud","longitud","precision_m","ubicacion_epoch"))+data.readings.filter { it.point in ids && it.time>=cutoff }.map { listOf(it.id,it.point,it.value,it.time,it.author,it.status,it.direction,it.replaces,it.reason,it.limits,it.extras,it.coordinates?.latitude ?: "",it.coordinates?.longitude ?: "",it.coordinates?.accuracy ?: "",it.coordinates?.capturedAt ?: "") }
   }
   fun cell(v:Any):String { val s=v.toString();val safe=if(s.trimStart().firstOrNull() in listOf('=','+','-','@','\t','\r'))"'"+s else s;return "\""+safe.replace("\"","\"\"")+"\"" }
   return "\uFEFF"+rows.joinToString("\n") { it.joinToString(";",transform=::cell) }

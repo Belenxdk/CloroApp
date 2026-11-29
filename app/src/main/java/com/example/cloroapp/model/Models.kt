@@ -5,8 +5,15 @@ import org.json.JSONObject
 import java.util.Locale
 
 enum class Level(val label: String) { NORMAL("Normal"), WARNING("Advertencia"), CRITICAL("Crítico"), INVALID("Sin lectura válida") }
-data class Point(val id: String, val farm: String, val farmName: String, val barn: String, val name: String, val location: String = "", val type: String = "Bebedero")
-data class Reading(val id: String, val point: String, val value: Double, val time: Long, val author: String = "API simulada", val extras: String = "", val replaces: String = "", val reason: String = "", val status: String = "", val direction: String = "", val limits: String = "")
+data class Point(val id: String, val farm: String, val farmName: String, val barn: String, val name: String, val location: String = "", val type: String = "Bebedero", val active: Boolean = true, val barnId: String = "")
+data class Reading(val id: String, val point: String, val value: Double, val time: Long, val author: String = "API simulada", val extras: String = "", val replaces: String = "", val reason: String = "", val status: String = "", val direction: String = "", val limits: String = "", val coordinates: Coordinates? = null)
+data class Coordinates(val latitude: Double, val longitude: Double, val accuracy: Double, val capturedAt: Long) {
+    fun valid() = latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+        accuracy.isFinite() && accuracy >= 0 && capturedAt > 0
+
+    fun label() = String.format(Locale.forLanguageTag("es-CL"), "%.5f, %.5f · ±%.0f m",
+        latitude, longitude, accuracy)
+}
 data class Incident(val id: String, val point: String, val opened: Long, val level: String, val acknowledged: Boolean = false, val closed: Boolean = false, val closedBy: String = "", val reading: String = "", val direction: String = "", val closedAt: Long = 0)
 data class Action(val id: String, val incident: String, val point: String, val text: String, val author: String, val time: Long, val reading: String = "", val resolution: String = "Registrada")
 data class User(val id: String, val name: String, val roles: List<String>, val farms: List<String>, val email: String = "", val passwordHash: String = "")
@@ -57,15 +64,20 @@ object Codec {
  fun decode(text: String): Snapshot {
   val j=JSONObject(text)
   return Snapshot(
-   j.optJSONArray("points")?.mapObjects { Point(it.getString("id"),it.getString("farm"),it.getString("farmName"),it.optString("barn"),it.getString("name"),it.optString("location"),it.optString("type","Bebedero")) } ?: emptyList(),
-   j.optJSONArray("readings")?.mapObjects { Reading(it.getString("id"),it.getString("point"),it.getDouble("value"),it.getLong("time"),it.optString("author","API simulada"),it.optString("extras"),it.optString("replaces"),it.optString("reason"),it.optString("status"),it.optString("direction"),it.optString("limits")) } ?: emptyList(),
+   j.optJSONArray("points")?.mapObjects { Point(it.getString("id"),it.getString("farm"),it.getString("farmName"),it.optString("barn"),it.getString("name"),it.optString("location"),it.optString("type","Bebedero"),it.optBoolean("active",true),it.optString("barnId")) } ?: emptyList(),
+   j.optJSONArray("readings")?.mapObjects { Reading(it.getString("id"),it.getString("point"),it.getDouble("value"),it.getLong("time"),it.optString("author","API simulada"),it.optString("extras"),it.optString("replaces"),it.optString("reason"),it.optString("status"),it.optString("direction"),it.optString("limits"),
+    it.optJSONObject("coordinates")?.let { c ->
+        Coordinates(c.optDouble("latitude"), c.optDouble("longitude"), c.optDouble("accuracy"),
+            c.optLong("capturedAt")).takeIf(Coordinates::valid)
+    }) } ?: emptyList(),
    j.optJSONArray("incidents")?.mapObjects { Incident(it.getString("id"),it.getString("point"),it.getLong("opened"),it.getString("level"),it.optBoolean("acknowledged"),it.optBoolean("closed"),it.optString("closedBy"),it.optString("reading"),it.optString("direction"),it.optLong("closedAt")) } ?: emptyList(),
    j.optJSONArray("actions")?.mapObjects { Action(it.getString("id"),it.getString("incident"),it.getString("point"),it.getString("text"),it.getString("author"),it.getLong("time"),it.optString("reading"),it.optString("resolution","Registrada")) } ?: emptyList(),j.optLong("synced"))
  }
  fun encode(s: Snapshot): String = JSONObject().apply {
   put("synced",s.synced)
-  put("points",JSONArray(s.points.map { JSONObject().put("id",it.id).put("farm",it.farm).put("farmName",it.farmName).put("barn",it.barn).put("name",it.name).put("location",it.location).put("type",it.type) }))
-  put("readings",JSONArray(s.readings.map { JSONObject().put("id",it.id).put("point",it.point).put("value",it.value).put("time",it.time).put("author",it.author).put("extras",it.extras).put("replaces",it.replaces).put("reason",it.reason).put("status",it.status).put("direction",it.direction).put("limits",it.limits) }))
+  put("points",JSONArray(s.points.map { JSONObject().put("id",it.id).put("farm",it.farm).put("farmName",it.farmName).put("barn",it.barn).put("name",it.name).put("location",it.location).put("type",it.type).put("active",it.active).put("barnId",it.barnId) }))
+  put("readings",JSONArray(s.readings.map { JSONObject().put("id",it.id).put("point",it.point).put("value",it.value).put("time",it.time).put("author",it.author).put("extras",it.extras).put("replaces",it.replaces).put("reason",it.reason).put("status",it.status).put("direction",it.direction).put("limits",it.limits).put("coordinates",it.coordinates?.let { c -> JSONObject()
+   .put("latitude",c.latitude).put("longitude",c.longitude).put("accuracy",c.accuracy).put("capturedAt",c.capturedAt) }) }))
   put("incidents",JSONArray(s.incidents.map { JSONObject().put("id",it.id).put("point",it.point).put("opened",it.opened).put("level",it.level).put("acknowledged",it.acknowledged).put("closed",it.closed).put("closedBy",it.closedBy).put("reading",it.reading).put("direction",it.direction).put("closedAt",it.closedAt) }))
   put("actions",JSONArray(s.actions.map { JSONObject().put("id",it.id).put("incident",it.incident).put("point",it.point).put("text",it.text).put("author",it.author).put("time",it.time).put("reading",it.reading).put("resolution",it.resolution) }))
  }.toString()

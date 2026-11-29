@@ -1,0 +1,71 @@
+package com.cloroapp;
+
+import java.time.Duration;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.*;
+import org.springframework.web.server.ResponseStatusException;
+import static org.springframework.http.HttpStatus.*;
+
+@Component
+class Client {
+    record Profile(String id, String name, List<String> roles, List<String> farms, String email) {
+        boolean supervisor() { return roles.contains("Supervisor"); }
+        void requireWrite() {
+            if (!supervisor() && !roles.contains("Operario")) forbidden();
+        }
+        void requireSupervisor() {
+            if (!supervisor()) forbidden();
+        }
+        void requireFarm(String id) {
+            if (!farms.contains(id)) forbidden();
+        }
+        private void forbidden() { throw new ResponseStatusException(FORBIDDEN, "Perfil sin permiso"); }
+    }
+
+    private final RestClient identity;
+
+    Client(@Value("${cloro.identity-url}") String url) {
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(3));
+        identity = RestClient.builder().requestFactory(factory).baseUrl(url).build();
+    }
+
+    Profile profile(String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            throw new ResponseStatusException(UNAUTHORIZED, "Se requiere una sesión");
+        }
+        try {
+            return identity.get().uri("/session").header("Authorization", authorization)
+                .retrieve().body(Profile.class);
+        } catch (HttpClientErrorException.Unauthorized ex) {
+            throw new ResponseStatusException(UNAUTHORIZED, "Sesión vencida o inválida");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Identidad no disponible");
+        }
+    }
+
+
+    com.fasterxml.jackson.databind.JsonNode login(com.fasterxml.jackson.databind.JsonNode body) {
+        try {
+            return identity.post().uri("/login").body(body).retrieve()
+                .body(com.fasterxml.jackson.databind.JsonNode.class);
+        } catch (HttpClientErrorException ex) {
+            throw new ResponseStatusException(ex.getStatusCode(), "Correo o contraseña incorrectos o inválidos");
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Identidad no disponible");
+        }
+    }
+
+    void logout(String authorization) {
+        profile(authorization);
+        try {
+            identity.delete().uri("/session").header("Authorization", authorization).retrieve().toBodilessEntity();
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Identidad no disponible");
+        }
+    }
+}

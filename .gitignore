@@ -23,3 +23,16 @@ local.properties
 .kotlin/
 *.tmp
 **/build/
+
+# Builds, local databases and signing material
+backend/*/target/
+/data/
+/backend/data/
+*.jks
+*.keystore
+*.apk
+/.env
+/backend/.env
+*.mv.db
+*.trace.db
+keystore.properties

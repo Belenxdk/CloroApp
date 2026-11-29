@@ -1,0 +1,32 @@
+services:
+  identity-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: identity
+      MYSQL_USER: cloro
+      MYSQL_PASSWORD: ${CLORO_IDENTITY_DB_PASSWORD:?CLORO_IDENTITY_DB_PASSWORD requerida}
+    ports: ["127.0.0.1:3307:3306"]
+    volumes: [identity-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$${MYSQL_PASSWORD} mysql -h 127.0.0.1 -u cloro identity -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 35
+  control-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: control
+      MYSQL_USER: cloro
+      MYSQL_PASSWORD: ${CLORO_CONTROL_DB_PASSWORD:?CLORO_CONTROL_DB_PASSWORD requerida}
+    ports: ["127.0.0.1:3308:3306"]
+    volumes: [control-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$${MYSQL_PASSWORD} mysql -h 127.0.0.1 -u cloro control -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 35
+volumes:
+  identity-data:
+  control-data:

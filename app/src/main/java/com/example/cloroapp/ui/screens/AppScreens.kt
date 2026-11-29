@@ -64,14 +64,14 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet {
    Spacer(Modifier.height(20.dp));Text("CloroApp",Modifier.padding(20.dp),style=MaterialTheme.typography.titleLarge)
    destinations.forEach { d -> NavigationDrawerItem(label={Text(d.title)},selected=route==d.path,onClick={go(d.path);scope.launch { drawer.close() }}) }
-   TextButton(onClick=vm::logout) { Text("Cerrar sesión") }
+   TextButton(onClick={ vm.logout(); scope.launch { drawer.close() } }) { Text("Cerrar sesión") }
   } }) {
    Scaffold(topBar={TopAppBar(title={Text("CloroApp · ${vm.role}")},navigationIcon={TextButton(onClick={scope.launch {drawer.open()}}){Text("Menú")}},actions={TextButton(onClick=vm::refresh,enabled=!vm.busy,modifier=Modifier.heightIn(min=48.dp)){Text("Actualizar")}})},
     bottomBar={if(width==WindowWidthSizeClass.Compact)NavigationBar { destinations.forEach { d -> NavigationBarItem(selected=route==d.path,onClick={go(d.path)},icon={PageIcon(d)},label={Text(if(d==Route.Settings)"Ajustes" else d.title)}) } }}) { padding ->
     Row(Modifier.padding(padding).fillMaxSize()) {
      if(width!=WindowWidthSizeClass.Compact)NavigationRail { destinations.forEach { d -> NavigationRailItem(selected=route==d.path,onClick={go(d.path)},icon={PageIcon(d)},label={Text(if(d==Route.Settings)"Ajustes" else d.title)}) } }
      Column(Modifier.weight(1f)) {
-      Text("Demostración · Datos de ejemplo",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
+      Text(if (vm.demo) "Demostración local · Datos de ejemplo" else "Conectado · Servicios CloroApp",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
       Text("${if(vm.offline)"Sin conexión" else if(vm.demo)"Guardado en este teléfono" else "Datos compartidos"} · ${date(vm.data.synced)}",Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
       if(vm.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
       if(vm.message.isNotBlank())Text(vm.message,Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall,color=if(vm.isError) MaterialTheme.colorScheme.error else teal)
@@ -117,6 +117,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
 @Composable fun Points(vm:CloroViewModel,onOpen:(String)->Unit) {
  var farm by rememberSaveable { mutableStateOf("Todas") };val points=vm.visiblePoints()
  LazyColumn(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  if (!vm.demo && vm.can("close")) item { PointAdministration(vm, points) }
   item { Text("Granjas y puntos",style=MaterialTheme.typography.headlineSmall);Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { (listOf("Todas")+points.map { it.farmName }.distinct()).forEach { name -> FilterChip(selected=farm==name,onClick={farm=name},label={Text(name)}) } } }
   items(points.filter { farm=="Todas" || it.farmName==farm },key={it.id}) { PointCard(it,vm,onOpen) }
   if(points.isEmpty())item { Text("No hay puntos guardados para este usuario.") }
@@ -142,10 +143,12 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
  val point=vm.visiblePoints().find {it.id==id}
  if(point==null){Text("Punto inexistente o no asignado");return}
  var value by rememberSaveable(id){mutableStateOf("")};var extra by rememberSaveable(id){mutableStateOf("")};var action by rememberSaveable(id){mutableStateOf("")};var correction by rememberSaveable(id){mutableStateOf(false)};var reason by rememberSaveable(id){mutableStateOf("")};var original by rememberSaveable(id){mutableStateOf("")};var tab by rememberSaveable(id){mutableStateOf(if(vm.can("measure"))"Control" else "Histórico")}
+ var coordinates by remember(id) { mutableStateOf<Coordinates?>(null) }
+ var locating by remember(id) { mutableStateOf(false) }
  val active=vm.data.incidents.firstOrNull { it.point==id && !it.closed }
  val rows=vm.readings(id).filter { vm.now-it.time<=vm.historyDays*86400000L }
  LazyColumn(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-  item { TextButton(onClick=back){Text("Volver")};PointCard(point,vm,{});Text("${point.type} · ${point.location}",Modifier.padding(vertical=8.dp));Row(modifier=Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){(if(vm.can("measure"))listOf("Control","Seguimiento","Histórico") else listOf("Seguimiento","Histórico")).forEach { name->FilterChip(tab==name,{tab=name},label={Text(name)}) }} }
+  item { TextButton(onClick=back){Text("Volver")};PointCard(point,vm,{});Text("${point.type} · ${point.location}${if (point.active) "" else " · Archivado"}",Modifier.padding(vertical=8.dp));Row(modifier=Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){(if(vm.can("measure"))listOf("Control","Seguimiento","Histórico") else listOf("Seguimiento","Histórico")).forEach { name->FilterChip(tab==name,{tab=name},label={Text(name)}) }} }
   item { Text(when(tab){"Control"->"Registra una nueva lectura de este punto.";"Seguimiento"->"Documenta lo realizado y verifica la solución de la alerta.";else->"Consulta lecturas anteriores y sus tendencias."},Modifier.padding(vertical=8.dp)) }
   if(tab=="Control" && (vm.can("measure") || vm.can("correct")))item { Card { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
    Text("Registrar en ${point.id} · ${point.name}",style=MaterialTheme.typography.titleMedium)
@@ -154,7 +157,8 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
    val hasLatest=vm.latest(id)!=null
    if(vm.can("correct"))Row(verticalAlignment=Alignment.CenterVertically){Checkbox(correction,{correction=it;original=if(it)vm.latest(id)?.id ?: "" else ""},enabled=hasLatest);Text(if(hasLatest)"Corregir última lectura conservando la original" else "Sin lecturas previas para corregir")}
    if(correction)OutlinedTextField(reason,{reason=it},label={Text("Motivo obligatorio de corrección")},modifier=Modifier.fillMaxWidth())
-   Button(onClick={vm.saveReading(id,value,extra,if(correction)original else "",reason) { value="";extra="";reason="";correction=false;original="" }},enabled=!vm.busy && (vm.can("measure") || correction),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar medición")}
+   MeasurementLocation(vm, coordinates, { coordinates = it }, { locating = it })
+   Button(onClick={vm.saveReading(id,value,extra,if(correction)original else "",reason,coordinates) { value="";extra="";reason="";correction=false;original="";coordinates=null }},enabled=!vm.busy && !locating && (point.active || correction) && (vm.can("measure") || correction),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar medición")}
   } } }
   if(tab=="Seguimiento")item { Card { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
    Text(if(active!=null)"${active.direction} · seguimiento" else "Sin alerta abierta",style=MaterialTheme.typography.titleMedium)
@@ -173,10 +177,10 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
     if(vm.config.enabled("showChart"))HistoryChart(rows)
    } else Text("Sin lecturas en este período.")
   }
-  items(rows.take(300),key={it.id}) { r -> ListItem(headlineContent={Text("${vm.config.format(r.value)} ${vm.config.json.getString("unit")} · ${when(r.status){"NORMAL"->"Normal";"WARNING"->"Advertencia";"CRITICAL"->"Crítico";else->"Sin estado"}}")},supportingContent={Text("${date(r.time)} · ${r.author}\n${r.extras}${if(r.replaces.isNotBlank())"\nCorrección de ${r.replaces} · Motivo: ${r.reason}" else ""}")}) }
+  items(rows.take(300),key={it.id}) { r -> ListItem(headlineContent={Text("${vm.config.format(r.value)} ${vm.config.json.getString("unit")} · ${when(r.status){"NORMAL"->"Normal";"WARNING"->"Advertencia";"CRITICAL"->"Crítico";else->"Sin estado"}}")},supportingContent={Text("${date(r.time)} · ${r.author}\n${r.extras}${if(r.replaces.isNotBlank())"\nCorrección de ${r.replaces} · Motivo: ${r.reason}" else ""}${r.coordinates?.let { "\n${it.label()} · ${date(it.capturedAt)}" }.orEmpty()}")}) }
   }
   if(tab=="Seguimiento") {
-  if(vm.can("action")) item { PhotoEvidence(id) }
+  if(vm.can("action")) item { PhotoEvidence(id, vm) }
   item { Text("Acciones registradas",style=MaterialTheme.typography.titleLarge) }
   items(vm.data.actions.filter {it.point==id}.sortedByDescending {it.time},key={it.id}) { a -> ListItem(headlineContent={Text(a.text)},supportingContent={Text("${date(a.time)} · ${a.author}\n${a.resolution} · Medición ${a.reading}")}) }
   }
