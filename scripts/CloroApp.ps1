@@ -5,6 +5,7 @@ param(
     [string] $Accion,
     [ValidateSet('H2','MySQL')] [string] $Base = 'H2',
     [string] $Destino,
+    [ValidateRange(1,65535)] [int] $PuertoControl = 8082,
     [switch] $HttpAcademico
 )
 $ErrorActionPreference = 'Stop'
@@ -105,7 +106,7 @@ try {
             }
             try {
                 Iniciar-Servicio 'identity' 8081 3307 $env:CLORO_IDENTITY_DB_PASSWORD
-                Iniciar-Servicio 'control' 8080 3308 $env:CLORO_CONTROL_DB_PASSWORD
+                Iniciar-Servicio 'control' $PuertoControl 3308 $env:CLORO_CONTROL_DB_PASSWORD
             } finally {
                 foreach ($nombre in $anterior.Keys) {
                     [Environment]::SetEnvironmentVariable($nombre, $anterior[$nombre], 'Process')
@@ -144,7 +145,7 @@ try {
             New-Item -ItemType Directory -Force -Path $Destino | Out-Null
             Copy-Item -LiteralPath $apk -Destination (Join-Path $Destino 'CloroApp-2.2.apk')
         }
-        'Verificar' { Ejecutar $python @('scripts/verificar_api.py') }
+        'Verificar' { Ejecutar $python @('scripts/verificar_api.py', '--control', "http://127.0.0.1:$PuertoControl") }
         'Evidencias' {
             $informes = 'app/build/test-results/testDebugUnitTest'
             if (Test-Path $informes) {
@@ -152,7 +153,7 @@ try {
                 Get-ChildItem $informes -Filter 'TEST-*.xml' | Copy-Item -Destination (Join-Path $Destino 'junit-android')
             }
             New-Item -ItemType Directory -Path $Destino -Force | Out-Null
-            Ejecutar $python @('scripts/verificar_api.py', '--output', (Join-Path $Destino 'api.txt'))
+            Ejecutar $python @('scripts/verificar_api.py', '--control', "http://127.0.0.1:$PuertoControl", '--output', (Join-Path $Destino 'api.txt'))
             $cobertura = 'app/build/reports/coverage/test/debug/report.xml'
             if (Test-Path $cobertura) {
                 Ejecutar $python @('scripts/resumir_cobertura.py', $cobertura) |

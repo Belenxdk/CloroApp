@@ -32,7 +32,7 @@ Configura `CLORO_IDENTITY_DB_PASSWORD` y `CLORO_CONTROL_DB_PASSWORD` con valores
 
 ### Android
 
-Abre la raíz en Android Studio, configura Gradle JDK 21 y ejecuta el módulo `app`. En un emulador selecciona **Conexión** en el login, desactiva la demo local y usa `http://10.0.2.2:8080`. En un teléfono conectado por USB y habilitado para depuración, ejecuta `adb reverse tcp:8080 tcp:8080` y configura `http://127.0.0.1:8080`. La compilación debug y la release con `-HttpAcademico` aceptan HTTP para la red de laboratorio. Una release con configuración predeterminada requiere HTTPS. Mantén Identidad en loopback al exponer Control en una red privada o tras un proxy TLS.
+Abre la raíz en Android Studio, configura Gradle JDK 21 y ejecuta el módulo `app`. En un emulador selecciona **Conexión** en el login, desactiva la demo local y usa `http://10.0.2.2:8082`. En un teléfono conectado por USB y habilitado para depuración, ejecuta `adb reverse tcp:8082 tcp:8082` y configura `http://127.0.0.1:8082`. La compilación debug y la release con `-HttpAcademico` aceptan HTTP para la red de laboratorio. Una release con configuración predeterminada requiere HTTPS. Mantén Identidad en loopback al exponer Control en una red privada o tras un proxy TLS.
 
 | Rol | Cuenta de ejemplo | Operaciones |
 |---|---|---|
@@ -69,7 +69,7 @@ Identidad y Control son microservicios independientes Maven/Spring Boot con Java
 
 ## Pruebas, cobertura y APK
 
-`mvn -f backend/pom.xml test` ejecuta pruebas JUnit y pruebas HTTP con MockMvc y H2. `.\gradlew.bat :app:testDebugUnitTest` prueba el modelo Android y las integraciones Retrofit con MockWebServer. `.\gradlew.bat :app:createDebugUnitTestCoverageReport` genera informes JaCoCo HTML y XML en `app/build/reports/coverage/test/debug/`. `py scripts/resumir_cobertura.py` muestra el total y el alcance de lógica y adaptadores. Para incluir la prueba Retrofit contra servicios levantados, define `CLORO_LIVE_CONTROL_URL=http://127.0.0.1:8080` y `CLORO_DEMO_PASSWORD` antes de ejecutar `.\gradlew.bat :app:testDebugUnitTest --rerun`. Los resultados obtenidos están en el [informe final](INFORME_FINAL.md).
+`mvn -f backend/pom.xml test` ejecuta pruebas JUnit y pruebas HTTP con MockMvc y H2. `.\gradlew.bat :app:testDebugUnitTest` prueba el modelo Android y las integraciones Retrofit con MockWebServer. `.\gradlew.bat :app:createDebugUnitTestCoverageReport` genera informes JaCoCo HTML y XML en `app/build/reports/coverage/test/debug/`. `py scripts/resumir_cobertura.py` muestra el total y el alcance de lógica y adaptadores. Para incluir la prueba Retrofit contra servicios levantados, define `CLORO_LIVE_CONTROL_URL=http://127.0.0.1:8082` y `CLORO_DEMO_PASSWORD` antes de ejecutar `.\gradlew.bat :app:testDebugUnitTest --rerun`. Los resultados obtenidos están en el [informe final](INFORME_FINAL.md).
 
 Para generar una llave académica nueva, elige una ruta privada fuera del repositorio y deja que `keytool` solicite ambas contraseñas:
 

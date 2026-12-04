@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--control", default="http://127.0.0.1:8080")
+parser.add_argument("--control", default="http://127.0.0.1:8082")
 parser.add_argument("--identity", default="http://127.0.0.1:8081")
 parser.add_argument("--output", type=Path)
 parser.add_argument("--recheck", help="ID de punto de una ejecución anterior, tras reiniciar control")
