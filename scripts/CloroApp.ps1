@@ -103,7 +103,9 @@ function Iniciar-Servicio([string] $nombre, [int] $puerto, [int] $dbPort, [strin
         $env:DB_USER = 'sa'
         $env:DB_PASSWORD = ''
     }
-    $jar = "backend/$nombre/target/$nombre-2.2.0.jar"
+    # Mantener el ejecutable en uso separado de target permite repetir mvn verify en Windows.
+    $jar = "build/servicios/$nombre.jar"
+    Copy-Item -LiteralPath "backend/$nombre/target/$nombre-2.2.0.jar" -Destination $jar
     $opciones = @{}
     if ($windowsHost) { $opciones.WindowStyle = 'Hidden' }
     $proceso = Start-Process @opciones -FilePath 'java' -ArgumentList @('-jar', $jar) -WorkingDirectory $raiz -PassThru `
@@ -158,6 +160,7 @@ try {
             if (!$env:CLORO_DEMO_PASSWORD -or $env:CLORO_SEED -ne 'true') { Write-Warning 'Semillas de laboratorio incompletas. En bases nuevas faltarán cuentas o puntos.' }
             Ejecutar $maven @('-B','-f','backend/pom.xml','package')
             New-Item -ItemType Directory -Path $estado -Force | Out-Null
+            $inicio = Get-Date
             $anterior = @{}
             foreach ($nombre in 'DB_URL','DB_USER','DB_PASSWORD','SERVER_PORT','IDENTITY_URL') {
                 $anterior[$nombre] = [Environment]::GetEnvironmentVariable($nombre, 'Process')
@@ -167,6 +170,12 @@ try {
                 Iniciar-Servicio 'identity' $PuertoIdentity 3307 $env:CLORO_IDENTITY_DB_PASSWORD
                 Iniciar-Servicio 'control' $PuertoControl 3308 $env:CLORO_CONTROL_DB_PASSWORD
                 Write-Host "Identity $env:IDENTITY_URL y Control http://127.0.0.1:$PuertoControl activos."
+            } catch {
+                foreach ($nombre in 'control','identity') {
+                    $p = Proceso-Registrado (Join-Path $estado "$nombre.pid")
+                    if ($p -and $p.StartTime -ge $inicio) { Stop-Process -Id $p.Id }
+                }
+                throw
             } finally {
                 foreach ($nombre in $anterior.Keys) {
                     [Environment]::SetEnvironmentVariable($nombre, $anterior[$nombre], 'Process')
