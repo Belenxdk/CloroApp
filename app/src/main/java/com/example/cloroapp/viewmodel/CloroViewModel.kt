@@ -11,6 +11,8 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import com.example.cloroapp.network.WeatherRepository
 import com.example.cloroapp.network.CurrentWeather
+import com.example.cloroapp.network.ServiceFailure
+import com.example.cloroapp.network.userMessage
 import java.util.UUID
 
 class CloroViewModel internal constructor(
@@ -60,7 +62,8 @@ class CloroViewModel internal constructor(
    } catch(e:CancellationException) {
     throw e
    } catch(e:Exception) {
-    message=e.message ?: "No se pudo completar la operación"
+    if (e is ServiceFailure && e.status == 401 && !demo) clearSession()
+    message=e.userMessage()
     isError=true
    } finally {
     busy=false
@@ -72,25 +75,72 @@ class CloroViewModel internal constructor(
   listOf("normalMin","normalMax","criticalLow","criticalHigh","pointRanges","staleMinutes").forEach { if(rules.has(it)) merged.put(it,rules.get(it)) };config=CompanyConfig(merged)
  }
  fun login(email:String,password:String)=operation {
+  require(AccountForm(AccountTask.LOGIN, email=email, current=password).errors().isEmpty()) { "Revise correo y contraseña" }
   val u=withContext(io){repo.authenticate(email,password,config)}
   if(!demo)loadRules()
   user=u;lastSimulation=clock();data=withContext(io){repo.load()}
   if(demo && data.points.isEmpty())commit(detect(CloroRepository.demoSnapshot(config)))
   pending=repo.pending().size
-  if(!demo)sync()
+  if(can("users") && !demo) loadMembers()
+  else if(!demo) sync()
   message="Bienvenido/a, ${u.name}"
  }
  fun logout() = operation {
   try { withContext(io) { repo.logout() } }
-  finally {
-   user = null
-   data = Snapshot()
-   autoSimulation = false
-   offline = false
-   message = ""
-   isError = false
-  }
+  finally { clearSession() }
  }
+ private fun clearSession() {
+  repo.token = ""
+  user = null
+  members = emptyList()
+  data = Snapshot()
+  pending = 0
+  autoSimulation = false
+  offline = false
+  message = ""
+  isError = false
+ }
+
+ var members by mutableStateOf<List<Member>>(emptyList())
+  private set
+
+ fun dismissMessage() { message = ""; isError = false }
+
+ fun submit(form: AccountForm, done: () -> Unit) = operation {
+  require(!demo && !offline) { "Conéctese al servidor para gestionar la cuenta" }
+  val updated = withContext(io) { repo.accounts.submit(form) }
+  message = when(form.task) {
+   AccountTask.REGISTER -> "Solicitud registrada. El administrador debe asignarle una granja."
+   AccountTask.REQUEST -> "Si su cuenta está activa, solicite el código al administrador. No se envía correo."
+   AccountTask.RESET -> "Contraseña restablecida. Inicie sesión."
+   AccountTask.RENAME -> { user = checkNotNull(updated); "Nombre actualizado" }
+   AccountTask.PASSWORD -> { clearSession(); "Contraseña actualizada. Inicie sesión." }
+   AccountTask.LOGIN -> error("Use el inicio de sesión")
+  }
+  done()
+ }
+
+ private suspend fun loadMembers() {
+  require(!demo && !offline && can("users")) { "Acceso reservado al administrador conectado" }
+  members = withContext(io) { repo.accounts.members() }
+ }
+
+ fun assign(member: Member, done: () -> Unit) = operation {
+  require(!demo && !offline && can("users")) { "Acceso reservado al administrador conectado" }
+  withContext(io) { repo.accounts.assign(member) }
+  members = members.map { if(it.id == member.id) member.copy(recoveryRequested = false) else it }
+  message = "Asignación actualizada. El usuario deberá iniciar sesión nuevamente."
+  done()
+ }
+
+ fun issueCode(id: String, show: (String) -> Unit) = operation {
+  require(!demo && !offline && can("users")) { "Acceso reservado al administrador conectado" }
+  val code = withContext(io) { repo.accounts.issue(id) }
+  members = members.map { if(it.id == id) it.copy(recoveryRequested = false) else it }
+  show(code)
+  message = "Código generado. Vence en 10 minutos."
+ }
+
  fun can(permission:String)=user!=null && config.allowed(role,permission)
  fun visiblePoints()=data.points.filter { it.farm in (user?.farms ?: emptyList()) }
  fun readings(id:String)=data.readings.filter { it.point==id }.sortedByDescending { it.time }
@@ -125,7 +175,13 @@ class CloroViewModel internal constructor(
  private suspend fun sync() {
   if(offline) { message="Sin conexión simulada. Registros conservados localmente.";return }
   if(demo) { message="Consulta actualizada. No se generaron mediciones nuevas.";return }
-  val old=data;val remote=withContext(io){repo.flush();repo.fetch()}
+  if(can("users")) { loadMembers(); message = "Usuarios actualizados"; return }
+  val old = data
+  val remote = try {
+   withContext(io) { repo.flush(); repo.fetch() }
+  } finally {
+   pending = repo.pending().size
+  }
   loadRules();commit(remote);notifyChanges(old);message="Sincronización completada"
  }
  fun refresh()=operation { sync() }
@@ -146,15 +202,16 @@ class CloroViewModel internal constructor(
  }
  fun saveReading(point:String,value:String,extras:String,replaces:String="",reason:String="",coordinates:Coordinates?=null,done:()->Unit={})=operation {
   require(can(if(replaces.isBlank())"measure" else "correct")) { "Perfil sin permiso" };require(visiblePoints().any { it.id==point && (it.active || replaces.isNotBlank()) }) { "Punto archivado o no asignado" }
-  require(coordinates == null || coordinates.valid()) { "Ubicación inválida" }
-  val number=value.replace(',','.').toDoubleOrNull();require(number!=null && number.isFinite() && number>=0) { "Ingrese cloro válido, igual o mayor que cero" }
-  if(replaces.isNotBlank()) { require(data.readings.any { it.id==replaces && it.point==point });require(reason.trim().length>=5) { "Explique el motivo de la corrección" } }
+  require(coordinates == null || (coordinates.valid() && coordinates.capturedAt <= clock())) { "Ubicación inválida" }
+  require(Fields.chlorine.error(value)==null && Fields.extras.error(extras)==null) { "Revise cloro y observaciones" }
+  val number=value.replace(',','.').toDouble()
+  if(replaces.isNotBlank()) { require(data.readings.any { it.id==replaces && it.point==point });require(Fields.description.error(reason)==null) { "Explique el motivo de la corrección" } }
   val r=Reading(UUID.randomUUID().toString(),point,number,clock(),user!!.id,extras.trim(),replaces,reason.trim(),config.level(number,point).name,config.direction(number,point),config.limits(point),coordinates)
   val old=data;commit(detect(data.copy(readings=data.readings+r)),event("reading",Snapshot(readings=listOf(r))));notifyChanges(old)
   message="Medición guardada en $point${if(!demo)" · pendiente de sincronización" else ""}";done()
  }
  fun addAction(point:String,incident:String,text:String,done:()->Unit={})=operation {
-  require(can("action"));require(visiblePoints().any { it.id==point });require(text.trim().length>=5) { "Describa la verificación y acción realizada" }
+  require(can("action"));require(visiblePoints().any { it.id==point });require(Fields.description.error(text)==null) { "Describa la verificación y acción realizada" }
   val i=data.incidents.find { it.id==incident && it.point==point && !it.closed } ?: error("Seleccione una alerta abierta")
   val a=Action(UUID.randomUUID().toString(),incident,point,text.trim(),user!!.id,clock(),i.reading,"Pendiente de validación")
   commit(data.copy(actions=data.actions+a),event("action",Snapshot(actions=listOf(a))));message="Acción guardada; falta validación del supervisor";done()
@@ -164,7 +221,7 @@ class CloroViewModel internal constructor(
   val old=data.incidents.first { it.id==id };require(!old.closed && visiblePoints().any { it.id==old.point })
   if(close) {
    val a=data.actions.filter { it.incident==id }.maxByOrNull { it.time } ?: error("Registre una acción antes del cierre")
-   require(level(old.point)==Level.NORMAL && !stale(old.point) && (latest(old.point)?.time ?: 0)>=a.time) { "Registre una medición normal reciente posterior a la acción" }
+   require(level(old.point)==Level.NORMAL && !stale(old.point) && (latest(old.point)?.time ?: 0)>a.time) { "Registre una medición normal reciente posterior a la acción" }
   }
   val i=old.copy(acknowledged=true,closed=close,closedBy=if(close)user!!.id else "",closedAt=if(close)clock() else 0)
   commit(data.copy(incidents=data.incidents.map { if(it.id==id)i else it },actions=data.actions.map { if(close && it.incident==id)it.copy(resolution="Validada por ${user!!.id}") else it }),event("incident",Snapshot(incidents=listOf(i))))
@@ -180,7 +237,8 @@ class CloroViewModel internal constructor(
  fun savePoint(id: String?, barnId: String, name: String, location: String, type: String,
                done: () -> Unit) = operation {
   require(!demo && can("close") && !offline) { "Conéctese como supervisor para administrar puntos" }
-  require(name.isNotBlank() && type.isNotBlank()) { "Complete nombre y tipo" }
+  require(Fields.name.error(name)==null && Fields.type.error(type)==null &&
+   Fields.sector.error(location)==null && barnId.isNotBlank()) { "Revise galpón, nombre, sector y tipo" }
   withContext(io) { repo.flush(); repo.savePoint(id, barnId, name, location, type) }
   done()
   sync()
@@ -206,10 +264,20 @@ class CloroViewModel internal constructor(
  }
 
  fun evidenceNamespace(): String = if (demo) "local" else java.security.MessageDigest
-  .getInstance("SHA-256").digest(api.toByteArray()).joinToString("") { "%02x".format(it) }
+  .getInstance("SHA-256").digest("$api:${user?.id}".toByteArray()).joinToString("") { "%02x".format(it) }
 
  fun defaultConfig()=repo.defaults()
- fun setSource(isDemo:Boolean,url:String)=operation { repo.apiUrl=url;repo.demo=isDemo;api=repo.apiUrl;demo=isDemo;user=null;repo.token="";data=Snapshot();pending=0;autoSimulation=false;offline=false;config=CompanyConfig(JSONObject(repo.configText()));message="Conexión guardada. Inicie sesión." }
+ fun setSource(isDemo:Boolean,url:String)=operation {
+  if(!isDemo) require(Fields.server.error(url)==null) { "Revise la URL del servidor" }
+  if(user!=null && !demo) withContext(io) { repo.logout() }
+  clearSession()
+  if(!isDemo) repo.apiUrl=url
+  repo.demo=isDemo
+  api=repo.apiUrl
+  demo=isDemo
+  config=CompanyConfig(JSONObject(if(demo) repo.configText() else repo.defaults()))
+  message="Conexión guardada. Inicie sesión."
+ }
  fun csv(kind:String="Mediciones",farm:String="",point:String="",days:Int=30):String {
   require(can("export"));val ids=visiblePoints().filter { (farm.isBlank() || it.farm==farm) && (point.isBlank() || it.id==point) }.map { it.id };val cutoff=now-days*86400000L
   val rows:List<List<Any>> = when(kind) {

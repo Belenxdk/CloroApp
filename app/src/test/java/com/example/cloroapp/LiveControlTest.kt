@@ -1,5 +1,6 @@
 package com.example.cloroapp
 
+import com.example.cloroapp.model.AccountTask.*
 import com.example.cloroapp.model.Codec
 import com.example.cloroapp.model.CompanyConfig
 import com.example.cloroapp.model.Coordinates
@@ -14,6 +15,43 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class LiveControlTest {
+    @Test fun registerApproveEditAndRecoverThroughRetrofit() = runBlocking {
+        val url = System.getenv("CLORO_LIVE_CONTROL_URL")
+        val admin = System.getenv("CLORO_ADMIN_PASSWORD")
+        assumeTrue("Requiere Identity con perfil demo", url != null && admin != null &&
+            System.getenv("SPRING_PROFILES_ACTIVE") == "demo")
+        val config = CompanyConfig(JSONObject(companyConfig()))
+        val repo = CloroRepository(memoryPreferences(), companyConfig())
+        repo.demo = false
+        repo.apiUrl = checkNotNull(url)
+        val email = "qa-${UUID.randomUUID()}@example.invalid"
+        val original = UUID.randomUUID().toString()
+        val updated = UUID.randomUUID().toString()
+        val final = UUID.randomUUID().toString()
+        val account = repo.accounts
+        val form = com.example.cloroapp.model.AccountForm(REGISTER, email, "Prueba móvil",
+            password=original, confirmation=original)
+        account.submit(form)
+        repo.authenticate("admin1@cloro.demo", checkNotNull(admin), config)
+        val member = account.members().single { it.email == email }
+        assertFalse(member.enabled)
+        account.assign(member.copy(farms=listOf("F2"), enabled=true))
+        repo.logout()
+        assertEquals(listOf("F2"), repo.authenticate(email, original, config).farms)
+        assertEquals("Renombrado", account.submit(form.copy(task=RENAME,name="Renombrado"))?.name)
+        account.submit(form.copy(task=PASSWORD, current=original, password=updated, confirmation=updated))
+        assertTrue(runCatching { repo.fetch() }.isFailure)
+        repo.token = ""
+        account.submit(form.copy(task=REQUEST))
+        repo.authenticate("admin1@cloro.demo", admin, config)
+        assertTrue(account.members().single { it.id == member.id }.recoveryRequested)
+        val code = account.issue(member.id)
+        repo.logout()
+        account.submit(form.copy(task=RESET,code=code,password=final,confirmation=final))
+        assertEquals("Renombrado",repo.authenticate(email, final, config).name)
+        repo.logout()
+    }
+
     @Test fun retrofitSynchronizesPointAndReadingWithRunningSpringBoot() = runBlocking {
         val url = System.getenv("CLORO_LIVE_CONTROL_URL")
         val password = System.getenv("CLORO_DEMO_PASSWORD")

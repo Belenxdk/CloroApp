@@ -12,6 +12,14 @@ import retrofit2.http.*
 import org.json.JSONObject
 
 interface ControlApi {
+    @POST("register") suspend fun register(@Body body: RequestBody): Response<ResponseBody>
+    @POST("recovery") suspend fun requestCode(@Body body: RequestBody): Response<ResponseBody>
+    @POST("recovery/reset") suspend fun reset(@Body body: RequestBody): Response<ResponseBody>
+    @PUT("profile") suspend fun rename(@Body body: RequestBody): Response<ResponseBody>
+    @PUT("password") suspend fun password(@Body body: RequestBody): Response<ResponseBody>
+    @GET("users") suspend fun users(): Response<ResponseBody>
+    @PUT("users/{id}") suspend fun assign(@Path("id") id: String, @Body body: RequestBody): Response<ResponseBody>
+    @POST("users/{id}/recovery") suspend fun issue(@Path("id") id: String): Response<ResponseBody>
     @POST("login") suspend fun login(@Body body: RequestBody): Response<ResponseBody>
     @DELETE("session") suspend fun logout(): Response<ResponseBody>
     @GET("config") suspend fun config(): Response<ResponseBody>
@@ -51,10 +59,30 @@ internal fun Response<ResponseBody>.text(): String {
     throw failure()
 }
 
+class ServiceFailure(val status: Int, message: String) : IllegalStateException(message)
+
+fun Exception.userMessage(): String = when (this) {
+    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "Tiempo de espera agotado. Vuelva a intentar."
+    is java.net.UnknownHostException, is java.net.ConnectException -> "Sin conexión. Revise la red y la URL del servidor."
+    is javax.net.ssl.SSLException -> "No se pudo establecer una conexión segura"
+    is java.io.IOException -> "Falló la comunicación. Revise la red y reintente."
+    is org.json.JSONException -> "Formato de datos inválido"
+    is SecurityException -> "Permiso denegado"
+    is IllegalStateException, is IllegalArgumentException -> message ?: "Revise los datos ingresados"
+    else -> "No se pudo completar la operación. Intente nuevamente."
+}
+
 internal fun Response<ResponseBody>.failure(): IllegalStateException {
     val details = errorBody()?.use { it.string() }.orEmpty()
     val message = runCatching { JSONObject(details).getString("error") }.getOrNull()
-    return IllegalStateException(message ?: "El servidor respondió HTTP ${code()}")
+    return ServiceFailure(code(), message ?: when (code()) {
+        401 -> "Sesión vencida o credenciales incorrectas"
+        403 -> "Acceso denegado"
+        409 -> "Datos duplicados o conflicto de sincronización"
+        400 -> "Revise los datos ingresados"
+        in 500..599 -> "Servicio no disponible"
+        else -> "El servidor respondió HTTP ${code()}"
+    })
 }
 
 data class CurrentWeather(
@@ -88,6 +116,7 @@ class WeatherRepository(baseUrl: String = "https://api.open-meteo.com/") {
         .addConverterFactory(GsonConverterFactory.create()).build().create(WeatherApi::class.java)
 
     suspend fun current(latitude: Double, longitude: Double): CurrentWeather {
+        require(latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Coordenadas inválidas" }
         val current = api.forecast(latitude, longitude).current
         require(current?.temperature_2m?.isFinite() == true && current.relative_humidity_2m != null &&
             current.relative_humidity_2m in 0..100 &&

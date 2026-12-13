@@ -2,6 +2,7 @@ package com.example.cloroapp
 
 import android.app.Application
 import androidx.lifecycle.viewModelScope
+import com.example.cloroapp.model.AccountTask.*
 import com.example.cloroapp.model.Level
 import com.example.cloroapp.repository.CloroRepository
 import com.example.cloroapp.viewmodel.CloroViewModel
@@ -178,6 +179,65 @@ class CloroViewModelTest {
                 assertEquals(17, server.requestCount)
             }
         }
+
+    @Test fun administratorCanIssueAndAssignButCannotMeasure() = verify { vm, complete, _ ->
+        MockWebServer().use { server ->
+            fun respond(body: String) { server.enqueue(MockResponse().setBody(body)) }
+            vm.setSource(false, server.url("/").toString())
+            complete()
+            val profile = """{"id":"U16","name":"Admin","email":"admin1@cloro.demo","roles":["Administrador"],"farms":[]}"""
+            val list = """[{"id":"M","name":"Eva","email":"eva@example.cl","role":"Operario","farms":["F1"],"enabled":true,"recoveryRequested":true}]"""
+            respond("""{"token":"demo","user":$profile}""")
+            respond("{}")
+            respond(list)
+            vm.login("admin1@cloro.demo","test-only")
+            complete()
+            assertFalse(vm.can("measure"))
+            assertTrue(vm.members.single().recoveryRequested)
+            respond("""{"token":"one-time"}""")
+            var code = ""
+            vm.issueCode("M") { code=it }
+            complete()
+            assertEquals("one-time",code)
+            assertFalse(vm.members.single().recoveryRequested)
+            respond("{}")
+            vm.assign(vm.members.single().copy(enabled=false)) {}
+            complete()
+            assertFalse(vm.members.single().enabled)
+            respond("[]")
+            vm.refresh()
+            complete()
+            assertTrue(vm.members.isEmpty())
+            server.enqueue(MockResponse().setResponseCode(401))
+            vm.refresh()
+            complete()
+            assertNull(vm.user)
+            assertTrue(vm.isError)
+        }
+    }
+
+    @Test fun accountFormsPublishResultsAndClearSession() = verify { vm, complete, _ ->
+        val form = com.example.cloroapp.model.AccountForm(REGISTER, "a@example.cl","Ana","test-old","test-password","test-password","A".repeat(22))
+        vm.submit(form) {}
+        complete()
+        assertTrue(vm.isError)
+        vm.dismissMessage()
+        assertTrue(vm.message.isEmpty())
+        MockWebServer().use { server ->
+            vm.setSource(false, server.url("/").toString())
+            complete()
+            for (task in listOf(REGISTER,REQUEST,RESET,RENAME,PASSWORD)) {
+                server.enqueue(MockResponse().setBody(if(task==RENAME)
+                    """{"id":"M","name":"Ana","roles":["Operario"],"farms":["F1"],"email":"a@example.cl"}""" else ""))
+                var done = false
+                vm.submit(form.copy(task=task)) { done=true }
+                complete()
+                assertTrue(vm.message,done)
+                if(task==RENAME) assertEquals("Ana",vm.user?.name)
+            }
+            assertNull(vm.user)
+        }
+    }
 
     private fun verify(block: (CloroViewModel, () -> Unit, List<String>) -> Unit) {
         val dispatcher = StandardTestDispatcher()

@@ -30,6 +30,10 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
   }
   return service
  }
+ val accounts = AccountRepository {
+  check(!demo) { "Conecte la aplicación a Identity mediante Control" }
+  remote()
+ }
  private fun String.jsonBody() = toRequestBody("application/json".toMediaType())
  fun configText()=prefs.getString("config",defaults)!!
  fun saveConfig(text:String) { CompanyConfig(JSONObject(text)).validate();check(prefs.edit().putString("config",text).commit()) }
@@ -45,8 +49,8 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
  var apiUrl:String
   get()=prefs.getString("api","http://10.0.2.2:8082")!!
   set(value) {
+   require(Fields.server.error(value) == null) { "Dirección del servidor inválida" }
    val url = value.trim().toHttpUrl()
-   require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
    prefs.edit().putString("api",url.toString().trimEnd('/')).apply()
   }
  var demo:Boolean
@@ -64,9 +68,7 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
    token = ""
    val credentials = JSONObject().put("email", email.trim()).put("password", password)
    val response = JSONObject(remote().login(credentials.toString().jsonBody()).text())
-   val profile = response.getJSONObject("user")
-   val user = User(profile.getString("id"), profile.getString("name"), profile.getJSONArray("roles").strings(),
-    profile.getJSONArray("farms").strings(), profile.getString("email"))
+   val user = response.getJSONObject("user").profile()
    owner = user.id
    token = response.getString("token")
    return user
