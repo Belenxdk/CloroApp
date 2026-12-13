@@ -7,3 +7,5 @@ Control almacena granjas, galpones y puntos en tablas relacionadas por claves fo
 Los tests usan H2 en memoria. El laboratorio puede usar H2 en archivo o MySQL. Para comprobar persistencia crea registros, reinicia Control y ejecuta `verificar_api.py --recheck ID`. Para agregar una columna, crea una migración nueva y deja las aplicadas con el mismo checksum.
 
 [Diagrama entidad-relación](../DIAGRAMAS.md)
+
+Identity V2 es una migración Java en `backend/identity/src/main/java/db/migration/V2__AccountAccess.java`. Descubre el nombre generado del CHECK de V1, habilita el cuarto rol y conserva las cuentas. V3 incorpora vencimientos y huella de recuperación. `MigrationTest` verifica datos anteriores en H2. La columna `session_version` permite invalidar sesiones sin guardar contraseñas en Android.
