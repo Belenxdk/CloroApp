@@ -7,6 +7,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.cloroapp.model.Fields
 import com.example.cloroapp.model.Point
 import com.example.cloroapp.viewmodel.CloroViewModel
 
@@ -41,10 +42,17 @@ fun PointAdministration(vm: CloroViewModel, points: List<Point>) {
                         label = { Text("${point.farmName} · ${point.barn}") })
                 }
             }
-            OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true)
-            OutlinedTextField(location, { location = it }, label = { Text("Sector") }, singleLine = true)
-            OutlinedTextField(type, { type = it }, label = { Text("Tipo") }, singleLine = true)
+            var submitted by remember(edit) { mutableStateOf(false) }
+            val nameError=Fields.name.error(name)
+            val sectorError=Fields.sector.error(location)
+            val typeError=Fields.type.error(type)
+            if (barn.isBlank()) Text("Seleccione un galpón disponible", color=MaterialTheme.colorScheme.error)
+            FormField("Nombre", name, {name=it}, nameError.takeIf { submitted || name.isNotEmpty() })
+            FormField("Sector opcional", location, {location=it}, sectorError)
+            FormField("Tipo", type, {type=it}, typeError.takeIf { submitted || type.isNotEmpty() })
             Button(enabled = !vm.busy && !vm.offline && barn.isNotBlank(), onClick = {
+                submitted=true
+                if (nameError==null && sectorError==null && typeError==null)
                 vm.savePoint(edit?.id, barn, name, location, type) { opened = false }
             }) { Text("Guardar punto") }
             if (edit?.active == true) {

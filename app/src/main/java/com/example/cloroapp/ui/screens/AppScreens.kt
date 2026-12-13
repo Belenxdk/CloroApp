@@ -48,6 +48,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   val owner=LocalLifecycleOwner.current
   var foreground by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
   DisposableEffect(owner) { val observer=LifecycleEventObserver { _,_ -> foreground=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) };owner.lifecycle.addObserver(observer);onDispose { owner.lifecycle.removeObserver(observer) } }
+  if(vm.user==null) { LoginScreen(vm);return@MaterialTheme }
   val nav=rememberNavController();val scope=rememberCoroutineScope();val drawer=rememberDrawerState(DrawerValue.Closed)
   val entry by nav.currentBackStackEntryAsState();val route=entry?.destination?.route
   val admin=vm.can("users") && !vm.demo
@@ -63,7 +64,6 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
     restoreState = false
    }
   }
-  if(vm.user==null) { LoginScreen(vm);return@MaterialTheme }
   ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet {
    Spacer(Modifier.height(20.dp));Text("CloroApp",Modifier.padding(20.dp),style=MaterialTheme.typography.titleLarge)
    drawerItems.forEach { d -> NavigationDrawerItem(label={Text(d.title)},selected=route==d.path,onClick={go(d.path);scope.launch { drawer.close() }}) }
@@ -77,6 +77,10 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
       Text(if (vm.demo) "Demostración local · Datos de ejemplo" else "CloroApp · ${vm.user?.name}",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
       if(!admin) Text("${if(vm.offline)"Sin conexión" else if(vm.demo)"Guardado en este teléfono" else "Datos compartidos"} · ${date(vm.data.synced)}",Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
       Feedback(vm)
+      AnimatedVisibility(vm.pending>0) {
+       Text("${vm.pending} eventos pendientes · Pulse Actualizar",Modifier.padding(horizontal=16.dp),
+        style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+      }
       NavHost(navController=nav,startDestination=start,modifier=Modifier.weight(1f),
           enterTransition={fadeIn()+slideInHorizontally { it/12 }},exitTransition={fadeOut()},
           popEnterTransition={fadeIn()},popExitTransition={fadeOut()+slideOutHorizontally { it/12 }}) {
@@ -98,14 +102,18 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   }
  }
 }
-@Composable fun Brand() { Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(R.drawable.ic_water),contentDescription="Gota de agua",modifier=Modifier.size(52.dp));Column { Text("CloroApp",style=MaterialTheme.typography.headlineLarge,color=teal);Text("Monitoreo de agua · Caso 2") } } }
+@Composable fun Brand() { Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(R.drawable.ic_water),contentDescription="Gota de agua",modifier=Modifier.size(52.dp));Column { Text("CloroApp",style=MaterialTheme.typography.headlineLarge,color=teal);Text("Monitoreo de agua") } } }
 @Composable fun Stat(title:String,value:String) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text(value,style=MaterialTheme.typography.headlineMedium,color=teal);Text(title) } } }
 @Composable fun Home(vm:CloroViewModel,width:WindowWidthSizeClass,onOpen:(String)->Unit) {
  val points=vm.visiblePoints();val active=vm.data.incidents.count { !it.closed && points.any { p->p.id==it.point } }
  val context=LocalContext.current
  var exportText by remember { mutableStateOf("") }
- val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri -> if(uri!=null)context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(exportText) } }
+ var exportStatus by remember { mutableStateOf("") }
+ val exporter=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+  if(uri!=null)exportStatus=writeReport(context,uri,exportText)
+ }
  Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+  if(exportStatus.isNotBlank())Text(exportStatus)
   Brand();Text("Hola, ${vm.user?.name}");Text("Estado de mis granjas",style=MaterialTheme.typography.titleLarge)
   if(width==WindowWidthSizeClass.Compact) { Stat("Puntos asignados",points.size.toString());Stat("Desviaciones abiertas",active.toString()) }
   else Row(horizontalArrangement=Arrangement.spacedBy(16.dp)) { Column(Modifier.weight(1f)){Stat("Puntos asignados",points.size.toString())};Column(Modifier.weight(1f)){Stat("Desviaciones abiertas",active.toString())};if(width==WindowWidthSizeClass.Expanded)Column(Modifier.weight(1f)){Stat("Registros pendientes",vm.pending.toString())} }
@@ -138,7 +146,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
  LazyColumn(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   item { Text("Alertas y desviaciones",style=MaterialTheme.typography.headlineSmall);Row(verticalAlignment=Alignment.CenterVertically){Switch(history,{history=it});Text("Incluir cerradas")};Text("Las críticas requieren atención prioritaria. Se muestra la antigüedad; no hay escalamiento automático.",style=MaterialTheme.typography.bodySmall) }
   if(list.isEmpty())item { Text("No hay alertas para mostrar.") }
-  items(list,key={it.id}) { i -> Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+  items(list,key={it.id}) { i -> Card(Modifier.fillMaxWidth().animateItem().animateContentSize()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
    Text("${i.point} · ${if(i.level=="CRITICAL")"Crítico" else "Advertencia"} · ${i.direction}",style=MaterialTheme.typography.titleMedium);Text("${date(i.opened)} · ${if(i.closed)"Cerrada por ${i.closedBy} el ${date(i.closedAt)}" else if(i.acknowledged)"Reconocida" else "Pendiente"}");if(!i.closed)Text("${((vm.now-i.opened)/60000).coerceAtLeast(0)} min de antigüedad")
    if(!i.closed && vm.now-i.opened>vm.config.int("escalationMinutes")*60000L)Text("Requiere atención del supervisor",color=Color(0xFFB82E3A))
    if(!i.closed && vm.level(i.point)==Level.NORMAL)Text("Lectura normal; pendiente de cierre y seguimiento.")
@@ -161,13 +169,28 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   item { Text(when(tab){"Control"->"Registra una nueva lectura de este punto.";"Seguimiento"->"Documenta lo realizado y verifica la solución de la alerta.";else->"Consulta lecturas anteriores y sus tendencias."},Modifier.padding(vertical=8.dp)) }
   if(tab=="Control" && (vm.can("measure") || vm.can("correct")))item { Card { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
    Text("Registrar en ${point.id} · ${point.name}",style=MaterialTheme.typography.titleMedium)
-   OutlinedTextField(value,{value=it},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),supportingText={Text("Ejemplo: 3,50 ppm · acepta coma o punto")},label={Text("Cloro libre · ${vm.config.json.getString("unit")}")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-   if(vm.config.json.getJSONArray("extraFields").length()>0)OutlinedTextField(extra,{extra=it},label={Text("Datos adicionales opcionales")},supportingText={Text(vm.config.json.getJSONArray("extraFields").strings().joinToString())},modifier=Modifier.fillMaxWidth())
+   var submitted by rememberSaveable(id) { mutableStateOf(false) }
+   val chlorineError = Fields.chlorine.error(value)
+   val extraError = Fields.extras.error(extra)
+   val reasonError = if(correction) Fields.description.error(reason) else null
+   FormField("Cloro libre · ${vm.config.json.getString("unit")}",value,{value=it},
+    chlorineError.takeIf { submitted || value.isNotBlank() },"Ejemplo 3,50 · acepta coma o punto",KeyboardType.Decimal)
+   if(vm.config.json.getJSONArray("extraFields").length()>0)
+    FormField("Datos adicionales opcionales",extra,{extra=it},extraError,vm.config.json.getJSONArray("extraFields").strings().joinToString())
    val hasLatest=vm.latest(id)!=null
    if(vm.can("correct"))Row(verticalAlignment=Alignment.CenterVertically){Checkbox(correction,{correction=it;original=if(it)vm.latest(id)?.id ?: "" else ""},enabled=hasLatest);Text(if(hasLatest)"Corregir última lectura conservando la original" else "Sin lecturas previas para corregir")}
-   if(correction)OutlinedTextField(reason,{reason=it},label={Text("Motivo obligatorio de corrección")},modifier=Modifier.fillMaxWidth())
+   AnimatedVisibility(correction) {
+    FormField("Motivo de corrección",reason,{reason=it},reasonError.takeIf { submitted || reason.isNotEmpty() },"5 a 1000 caracteres")
+   }
    MeasurementLocation(vm, coordinates, { coordinates = it }, { locating = it })
-   Button(onClick={vm.saveReading(id,value,extra,if(correction)original else "",reason,coordinates) { value="";extra="";reason="";correction=false;original="";coordinates=null }},enabled=!vm.busy && !locating && (point.active || correction) && (vm.can("measure") || correction),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar medición")}
+   Button(onClick={
+    submitted=true
+    if(chlorineError==null && extraError==null && reasonError==null)
+     vm.saveReading(id,value,extra,if(correction)original else "",if(correction)reason else "",coordinates) {
+      value="";extra="";reason="";correction=false;original="";coordinates=null;submitted=false
+     }
+   },enabled=!vm.busy && !locating && (point.active || correction) && (vm.can("measure") || correction),
+    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar medición")}
   } } }
   if(tab=="Seguimiento")item { Card { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
    Text(if(active!=null)"${active.direction} · seguimiento" else "Sin alerta abierta",style=MaterialTheme.typography.titleMedium)
@@ -175,8 +198,14 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
    if(active!=null && vm.can("ack"))OutlinedButton(onClick={vm.updateIncident(active.id,false)},enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Reconocer alerta")}
    if(active!=null && vm.can("close"))OutlinedButton(onClick={vm.updateIncident(active.id,true)},enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Validar acción y cerrar")}
    if(active!=null && vm.can("action")) {
-   OutlinedTextField(action,{action=it},label={Text("Acción realizada y resultado")},modifier=Modifier.fillMaxWidth())
-   Button(onClick={vm.addAction(id,active.id,action) { action="" }},enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Registrar acción")}
+   var actionSubmitted by rememberSaveable(active.id) { mutableStateOf(false) }
+   val actionError=Fields.description.error(action)
+   FormField("Acción realizada y resultado", action, {action=it},
+    actionError.takeIf { actionSubmitted || action.isNotEmpty() },"5 a 1000 caracteres")
+   Button(onClick={
+    actionSubmitted=true
+    if(actionError==null) vm.addAction(id,active.id,action) { action=""; actionSubmitted=false }
+   },enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Registrar acción")}
    TextButton(onClick={tab="Control"}){Text("Registrar medición de verificación ›")}
    }
   } } }
@@ -214,13 +243,14 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   Text("Configuración",style=MaterialTheme.typography.headlineSmall)
   Text("Notificaciones",style=MaterialTheme.typography.titleMedium)
   OutlinedButton(onClick=permission,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Activar notificaciones")}
-  Text("Mediciones por sincronizar: ${vm.pending}")
-  if(vm.role=="Operario") { Text("La conexión y los rangos los administra el supervisor.");return@Column }
+  Text("Eventos por sincronizar: ${vm.pending}")
+  if(vm.role=="Operario") { Text("Consulte al supervisor para cambiar los rangos.");return@Column }
   Text("Conexión y almacenamiento",style=MaterialTheme.typography.titleMedium)
   Row(verticalAlignment=Alignment.CenterVertically){Switch(vm.offline,vm::toggleOfflineMode);Text("Simular sin conexión")}
   Row(verticalAlignment=Alignment.CenterVertically){Switch(demo,{demo=it});Text("Usar simulador local")}
-  OutlinedTextField(url,{url=it},label={Text("URL API simulada")},modifier=Modifier.fillMaxWidth())
-  Button(onClick={vm.setSource(demo,url)},enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar origen")}
+  if(!demo) FormField("URL de Control",url,{url=it},Fields.server.error(url),kind=KeyboardType.Uri)
+  Button(onClick={vm.setSource(demo,url)},enabled=!vm.busy && (demo || Fields.server.error(url)==null),
+   modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar origen")}
   Text("Mediciones por sincronizar: ${vm.pending}. En modo local se guardan solo en este celular. El servidor incluido permite probar consumo HTTP y compartir registros.")
 
   Text("Normal: ${vm.config.number("normalMin")}–${vm.config.number("normalMax")}. Crítico: menor que ${vm.config.number("criticalLow")} o mayor que ${vm.config.number("criticalHigh")}. Los restantes son advertencia. ")
@@ -233,22 +263,24 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   if(!vm.can("close") || !vm.demo)return@Column
   Text("Editar rangos fácilmente",style=MaterialTheme.typography.titleMedium)
   listOf("criticalLow" to "Crítico si es menor que", "normalMin" to "Normal desde", "normalMax" to "Normal hasta", "criticalHigh" to "Crítico si es mayor que").forEach { (key,label) ->
-   OutlinedTextField(thresholds[key] ?: "",{thresholds[key]=it},label={Text(label)},singleLine=true,modifier=Modifier.fillMaxWidth())
+   FormField(label,thresholds.getValue(key),{thresholds[key]=it},Fields.threshold(thresholds,key),kind=KeyboardType.Decimal)
   }
   if(rangeError.isNotBlank())Text(rangeError,color=MaterialTheme.colorScheme.error)
   Button(onClick={
    val numbers=thresholds.mapValues { it.value.replace(',','.').toDoubleOrNull() }
    if(numbers.values.any { it==null || !it.isFinite() })rangeError="Ingrese cuatro números válidos"
    else { val updated=org.json.JSONObject(vm.config.json.toString());numbers.forEach { (key,value)->updated.put(key,value) };rangeError="";vm.saveConfig(updated.toString()) }
-  },enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar rangos")}
+  },enabled=!vm.busy && thresholds.keys.all { Fields.threshold(thresholds,it)==null },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar rangos")}
   var advanced by remember { mutableStateOf(false) }
   TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Ocultar opciones avanzadas" else "Opciones avanzadas por punto")}
-  if(advanced) {
-  OutlinedTextField(text,{text=it},label={Text("Reglas editables JSON")},modifier=Modifier.fillMaxWidth().heightIn(min=250.dp,max=500.dp))
-  Button(onClick={vm.saveConfig(text)},enabled=!vm.busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Validar y guardar reglas")}
+  AnimatedVisibility(advanced) { Column {
+  val configError=remember(text) { Fields.rules.error(text) }
+  OutlinedTextField(text,{text=it},label={Text("Reglas editables JSON")},isError=configError!=null,
+   supportingText={Text(configError ?: "Configuración válida")},modifier=Modifier.fillMaxWidth().heightIn(min=250.dp,max=500.dp))
+  Button(onClick={vm.saveConfig(text)},enabled=!vm.busy && configError==null,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Validar y guardar reglas")}
   TextButton(onClick={text=vm.defaultConfig()}){Text("Cargar valores originales en el editor")}
   Text("pointRanges permite definir los cuatro límites por código de punto. Los valores generales se usan donde no hay excepción.",style=MaterialTheme.typography.bodySmall)
-  }
+  } }
  }
 }
 @Preview(widthDp=360,heightDp=240,showBackground=true) @Composable fun CompactPreview(){MaterialTheme{Column(Modifier.padding(16.dp)){Brand();Stat("Puntos asignados","4")}}}
