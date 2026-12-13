@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:identity;MODE=MySQL", "cloro.demo-password=test-only",
     "CLORO_ADMIN_PASSWORD=admin-test-only"})
+@org.springframework.test.context.ActiveProfiles("demo")
 @AutoConfigureMockMvc
 class IdentityTest {
     @Autowired MockMvc mvc;
@@ -84,6 +85,40 @@ class IdentityTest {
             mvc.perform(get("/session").header("Authorization", session)).andExpect(status().isUnauthorized());
         }
         service.login("operario2@cloro.demo", "changed-test");
+    }
+
+    @Autowired Recovery recovery;
+
+    @Test void recoveryIsPrivateTemporaryAndSingleUse() throws Exception {
+        String email = "operario3@cloro.demo";
+        var session = service.login(email, "test-only");
+        var admin = auth("admin");
+        for (String address : java.util.List.of(email, "absent@ejemplo.cl")) {
+            mvc.perform(post("/recovery").contentType("application/json")
+                .content(json.writeValueAsString(new RecoveryController.Request(address))))
+                .andExpect(status().isAccepted()).andExpect(content().string(""));
+        }
+        mvc.perform(post("/users/U03/recovery").header("Authorization", auth("supervisor")))
+            .andExpect(status().isForbidden());
+        String token = recovery.issue(admin, "U03");
+        Account account = accounts.findById("U03").orElseThrow();
+        org.junit.jupiter.api.Assertions.assertNotEquals(token, account.resetHash);
+        account.resetUntil = 1;
+        accounts.save(account);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+            () -> recovery.reset(email, token, "changed-test", "changed-test"));
+        recovery.request(email);
+        String code = recovery.issue(admin, "U03");
+        var body = json.writeValueAsString(new RecoveryController.Reset(email, code, "changed-test", "changed-test"));
+        mvc.perform(post("/recovery/reset").contentType("application/json").content(body.replace(code, token)))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post("/recovery/reset").contentType("application/json").content(body)).andExpect(status().isNoContent());
+        mvc.perform(post("/recovery/reset").contentType("application/json").content(body)).andExpect(status().isBadRequest());
+        mvc.perform(get("/session").header("Authorization", "Bearer " + session.token())).andExpect(status().isUnauthorized());
+        service.login(email, "changed-test");
+        var disabled = new Recovery(accounts, service, new org.springframework.mock.env.MockEnvironment());
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+            () -> disabled.request(email));
     }
 
     @Test void validatesLoginAndRevokesSession() throws Exception {

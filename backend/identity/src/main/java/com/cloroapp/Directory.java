@@ -18,7 +18,7 @@ class Directory {
     record Assignment(@NotBlank @Pattern(regexp="Operario|Supervisor|Jefatura") String role,
                       @NotEmpty @Size(max=3) List<@NotNull @Pattern(regexp="F[123]") String> farms,
                       @NotNull Boolean enabled) {}
-    record Member(String id, String name, String email, String role, List<String> farms, boolean enabled) {}
+    record Member(String id, String name, String email, String role, List<String> farms, boolean enabled, boolean recoveryRequested) {}
 
     private final Accounts accounts;
     private final IdentityService identity;
@@ -42,7 +42,8 @@ class Directory {
     List<Member> users(String auth) {
         identity.requireAdmin(auth);
         return accounts.findAll().stream().filter(a -> !a.roleName.equals("Administrador"))
-            .map(a -> new Member(a.id, a.displayName, a.email, a.roleName, identity.view(a).farms(), a.enabled))
+            .map(a -> new Member(a.id, a.displayName, a.email, a.roleName, identity.view(a).farms(), a.enabled,
+                a.requestUntil > System.currentTimeMillis()))
             .sorted(java.util.Comparator.comparing(Member::enabled).thenComparing(Member::email)).toList();
     }
 
@@ -57,6 +58,6 @@ class Directory {
         account.roleName = change.role();
         account.farms = String.join(",", change.farms());
         account.enabled = change.enabled();
-        account.sessionVersion++;
+        account.revokeAccess();
     }
 }

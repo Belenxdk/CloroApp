@@ -1,0 +1,3 @@
+ALTER TABLE accounts ADD request_until BIGINT DEFAULT 0 NOT NULL;
+ALTER TABLE accounts ADD reset_until BIGINT DEFAULT 0 NOT NULL;
+ALTER TABLE accounts ADD reset_hash VARCHAR(64);

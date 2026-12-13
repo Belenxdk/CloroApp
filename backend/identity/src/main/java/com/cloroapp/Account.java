@@ -15,6 +15,15 @@ class Account {
     String passwordHash;
     boolean enabled = true;
     long sessionVersion;
+    long requestUntil;
+    long resetUntil;
+    String resetHash;
+
+    void revokeAccess() {
+        sessionVersion++;
+        requestUntil = resetUntil = 0;
+        resetHash = null;
+    }
 
 
     protected Account() {}
@@ -33,6 +42,10 @@ interface Accounts extends JpaRepository<Account, String> {
     @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
     @org.springframework.data.jpa.repository.Query("select a from Account a where a.id = :id")
     Optional<Account> lock(String id);
+
+    @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select a from Account a where a.email = :email")
+    Optional<Account> lockEmail(String email);
 
     Optional<Account> findByEmail(String email);
 }

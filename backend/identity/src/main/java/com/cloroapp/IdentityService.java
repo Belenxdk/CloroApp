@@ -117,7 +117,7 @@ class IdentityService {
             throw new ResponseStatusException(FORBIDDEN, "La contraseña actual es incorrecta");
         }
         account.passwordHash = encode(password, confirmation);
-        account.sessionVersion++;
+        account.revokeAccess();
     }
 
     void requireAdmin(String authorization) {
