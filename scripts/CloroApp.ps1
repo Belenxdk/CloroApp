@@ -7,6 +7,7 @@ param(
     [string] $Destino,
     [ValidateRange(1,65535)] [int] $PuertoControl = $(if ($env:CLORO_CONTROL_PORT) { $env:CLORO_CONTROL_PORT } else { 8082 }),
     [ValidateRange(1,65535)] [int] $PuertoIdentity = $(if ($env:CLORO_IDENTITY_PORT) { $env:CLORO_IDENTITY_PORT } else { 8081 }),
+    [switch] $ClaveLocal,
     [switch] $HttpAcademico
 )
 $ErrorActionPreference = 'Stop'
@@ -192,17 +193,36 @@ try {
         'Compilar' { Ejecutar $gradle @(':app:assembleDebug') }
         'Firma' {
             Usar-Sdk
-            foreach ($variable in 'CLORO_KEYSTORE','CLORO_STORE_PASSWORD','CLORO_KEY_PASSWORD') {
-                if (![Environment]::GetEnvironmentVariable($variable)) { throw "Define $variable." }
+            $firmaAnterior = @{}
+            if ($ClaveLocal) {
+                foreach ($var in 'CLORO_KEYSTORE','CLORO_STORE_PASSWORD','CLORO_KEY_ALIAS','CLORO_KEY_PASSWORD') {
+                    $firmaAnterior[$var] = [Environment]::GetEnvironmentVariable($var, 'Process')
+                }
             }
-            $argumentos = @(':app:assembleRelease')
-            if ($HttpAcademico) { $argumentos += '-PcloroAcademicHttp=true' }
-            Ejecutar $gradle $argumentos
-            $apk = 'app/build/outputs/apk/release/app-release.apk'
-            $signer = Join-Path $env:ANDROID_HOME ('build-tools/36.0.0/apksigner' + $(if ($windowsHost) { '.bat' }))
-            Ejecutar $signer @('verify','--verbose','--print-certs',$apk)
-            New-Item -ItemType Directory -Force -Path $Destino | Out-Null
-            Copy-Item -LiteralPath $apk -Destination (Join-Path $Destino 'CloroApp-2.2.apk')
+            try {
+                if ($ClaveLocal) { . (Join-Path $PSScriptRoot 'ClaveAcademica.ps1') }
+                foreach ($variable in 'CLORO_KEYSTORE','CLORO_STORE_PASSWORD','CLORO_KEY_PASSWORD') {
+                    if (![Environment]::GetEnvironmentVariable($variable)) { throw "Define $variable." }
+                }
+                if (!(Test-Path -LiteralPath $env:CLORO_KEYSTORE -PathType Leaf)) { throw 'No se encontró el JKS.' }
+                $argumentos = @('--no-configuration-cache',':app:assembleRelease')
+                if ($HttpAcademico) { $argumentos += '-PcloroAcademicHttp=true' }
+                Ejecutar $gradle $argumentos
+                $apk = 'app/build/outputs/apk/release/app-release.apk'
+                $signer = Join-Path $env:ANDROID_HOME ('build-tools/36.0.0/apksigner' + $(if ($windowsHost) { '.bat' }))
+                Ejecutar $signer @('verify','--verbose','--print-certs',$apk)
+                $align = Join-Path $env:ANDROID_HOME ('build-tools/36.0.0/zipalign' + $(if ($windowsHost) { '.exe' }))
+                Ejecutar $align @('-c','-v','4',$apk) | Select-Object -Last 1
+                New-Item -ItemType Directory -Force -Path $Destino | Out-Null
+                $nombreApk = if ($HttpAcademico) { 'CloroApp-2.2-academica.apk' } else { 'CloroApp-2.2.apk' }
+                $entrega = Join-Path $Destino $nombreApk
+                Copy-Item -LiteralPath $apk -Destination $entrega
+                Get-FileHash -LiteralPath $entrega -Algorithm SHA256
+            } finally {
+                foreach ($var in $firmaAnterior.Keys) {
+                    [Environment]::SetEnvironmentVariable($var, $firmaAnterior[$var], 'Process')
+                }
+            }
         }
         'Verificar' { Ejecutar $python @('scripts/verificar_api.py', '--identity', "http://127.0.0.1:$PuertoIdentity", '--control', "http://127.0.0.1:$PuertoControl") }
         'Evidencias' {
