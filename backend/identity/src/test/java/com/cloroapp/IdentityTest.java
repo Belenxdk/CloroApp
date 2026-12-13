@@ -9,11 +9,61 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:identity;MODE=MySQL", "cloro.demo-password=test-only"})
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:identity;MODE=MySQL", "cloro.demo-password=test-only",
+    "CLORO_ADMIN_PASSWORD=admin-test-only"})
 @AutoConfigureMockMvc
 class IdentityTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
+
+    @Autowired Accounts accounts;
+    @Autowired IdentityService service;
+
+    private String auth(String role) {
+        return "Bearer " + service.login(role + "1@cloro.demo",
+            role.equals("admin") ? "admin-test-only" : "test-only").token();
+    }
+
+    @Test void registrationRequiresApprovalAndRoleChangesRevokeAccess() throws Exception {
+        String payload = """
+            {"name":"Ana","email":"Ana@ejemplo.cl","password":"registro-test","confirmation":"registro-test"}
+            """;
+        mvc.perform(post("/register").contentType("application/json").content(payload.replace("}",
+            ",\"role\":\"Administrador\"}"))).andExpect(status().isBadRequest());
+        mvc.perform(post("/register").contentType("application/json").content(payload)).andExpect(status().isCreated());
+        mvc.perform(post("/register").contentType("application/json").content(payload.toLowerCase()))
+            .andExpect(status().isConflict());
+        Account a = accounts.findByEmail("ana@ejemplo.cl").orElseThrow();
+        org.junit.jupiter.api.Assertions.assertTrue(a.passwordHash.startsWith("$2") && !a.enabled && a.farms.isEmpty());
+        mvc.perform(post("/login").contentType("application/json").content("""
+            {"email":"ana@ejemplo.cl","password":"registro-test"}
+            """)).andExpect(status().isForbidden());
+        String admin = auth("admin");
+        String assignment = """
+            {"role":"Operario","farms":["F1"],"enabled":true}
+            """;
+        for (String role : java.util.List.of("operario", "supervisor", "jefatura")) {
+            String bearer = auth(role);
+            mvc.perform(get("/users").header("Authorization", bearer)).andExpect(status().isForbidden());
+            mvc.perform(put("/users/" + a.id).header("Authorization", bearer).contentType("application/json")
+                .content(assignment)).andExpect(status().isForbidden());
+        }
+        mvc.perform(get("/users").header("Authorization", admin)).andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+        for (String invalid : java.util.List.of(assignment.replace("F1", "F4"),
+                assignment.replace("Operario", "Administrador"))) {
+            mvc.perform(put("/users/" + a.id).header("Authorization", admin).contentType("application/json")
+                .content(invalid)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(put("/users/U16").header("Authorization", admin).contentType("application/json")
+            .content(assignment)).andExpect(status().isForbidden());
+        mvc.perform(put("/users/" + a.id).header("Authorization", admin).contentType("application/json")
+            .content(assignment)).andExpect(status().isNoContent());
+        var token = service.login(a.email, "registro-test").token();
+        mvc.perform(put("/users/" + a.id).header("Authorization", admin).contentType("application/json")
+            .content(assignment.replace("F1","F2"))).andExpect(status().isNoContent());
+        mvc.perform(get("/session").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
+    }
 
     @Test void validatesLoginAndRevokesSession() throws Exception {
         var response = mvc.perform(post("/login").contentType("application/json")

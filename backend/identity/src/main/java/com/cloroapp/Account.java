@@ -13,6 +13,9 @@ class Account {
     String roleName;
     String farms;
     String passwordHash;
+    boolean enabled = true;
+    long sessionVersion;
+
 
     protected Account() {}
 
@@ -27,5 +30,9 @@ class Account {
 }
 
 interface Accounts extends JpaRepository<Account, String> {
+    @org.springframework.data.jpa.repository.Lock(LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select a from Account a where a.id = :id")
+    Optional<Account> lock(String id);
+
     Optional<Account> findByEmail(String email);
 }

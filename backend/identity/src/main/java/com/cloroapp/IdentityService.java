@@ -18,7 +18,7 @@ import static org.springframework.http.HttpStatus.*;
 class IdentityService {
     record Profile(String id, String name, List<String> roles, List<String> farms, String email) {}
     record Session(String token, Profile user) {}
-    private record Grant(Profile user, Instant expiry) {}
+    private record Grant(String id, long version, Instant expiry) {}
 
     private final Accounts accounts;
     private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
@@ -31,9 +31,28 @@ class IdentityService {
     }
 
     @Bean
+    ApplicationRunner bootstrapAdmin(@Value("${CLORO_ADMIN_PASSWORD:}") String password) {
+        return args -> {
+            if (!password.isBlank() && !accounts.existsById("U16")) {
+                accounts.save(new Account("U16", "admin1@cloro.demo", "Administración",
+                    "Administrador", "", encode(password, password)));
+            }
+        };
+    }
+
+    String encode(String password, String confirmation) {
+        if (password == null || password.strip().length() < 10 ||
+                password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("Use al menos 10 caracteres y hasta 72 bytes");
+        }
+        if (!password.equals(confirmation)) throw new IllegalArgumentException("Las contraseñas no coinciden");
+        return passwords.encode(password);
+    }
+
+    @Bean
     ApplicationRunner seed(@Value("${cloro.demo-password}") String demoPassword) {
         return args -> {
-            if (demoPassword.isBlank() || accounts.count() != 0) return;
+            if (demoPassword.isBlank() || accounts.count() > (accounts.existsById("U16") ? 1 : 0)) return;
             String hash = passwords.encode(demoPassword);
             for (int i = 1; i <= 9; i++) {
                 accounts.save(new Account("U0" + i, "operario" + i + "@cloro.demo",
@@ -50,19 +69,23 @@ class IdentityService {
 
     Session login(String email, String password) {
         var account = accounts.findByEmail(email.strip().toLowerCase(Locale.ROOT)).orElse(null);
-        if (!passwords.matches(password, account == null ? unknownPasswordHash : account.passwordHash)
+        if (password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72 || !passwords.matches(password, account == null ? unknownPasswordHash : account.passwordHash)
                 || account == null) {
             throw new ResponseStatusException(UNAUTHORIZED, "Correo o contraseña incorrectos");
         }
+        if (!account.enabled) throw new ResponseStatusException(FORBIDDEN, "Cuenta pendiente o suspendida");
         var now = Instant.now();
         sessions.entrySet().removeIf(entry -> !entry.getValue().expiry().isAfter(now));
         var bytes = new byte[32];
         random.nextBytes(bytes);
         var token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        var profile = new Profile(account.id, account.displayName, List.of(account.roleName),
-            List.of(account.farms.split(",")), account.email);
-        sessions.put(token, new Grant(profile, now.plusSeconds(28_800)));
-        return new Session(token, profile);
+        sessions.put(token, new Grant(account.id, account.sessionVersion, now.plusSeconds(28_800)));
+        return new Session(token, view(account));
+    }
+
+    Profile view(Account account) {
+        return new Profile(account.id, account.displayName, List.of(account.roleName),
+            account.farms.isEmpty() ? List.of() : List.of(account.farms.split(",")), account.email);
     }
 
     Profile profile(String authorization) {
@@ -70,7 +93,16 @@ class IdentityService {
         if (grant == null || !grant.expiry().isAfter(Instant.now())) {
             throw new ResponseStatusException(UNAUTHORIZED, "Sesión vencida o inválida");
         }
-        return grant.user();
+        var account = accounts.findById(grant.id())
+            .filter(a -> a.enabled && a.sessionVersion == grant.version())
+            .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Inicie sesión nuevamente"));
+        return view(account);
+    }
+
+    void requireAdmin(String authorization) {
+        if (!profile(authorization).roles().contains("Administrador")) {
+            throw new ResponseStatusException(FORBIDDEN, "Se requiere un administrador");
+        }
     }
 
     void logout(String authorization) {
