@@ -1,6 +1,8 @@
 package com.cloroapp;
 
 import java.time.Duration;
+import com.fasterxml.jackson.databind.JsonNode;
+import org.springframework.http.HttpMethod;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -49,14 +51,18 @@ class Client {
     }
 
 
-    com.fasterxml.jackson.databind.JsonNode login(com.fasterxml.jackson.databind.JsonNode body) {
+    JsonNode account(HttpMethod method, String path, String authorization, JsonNode body) {
         try {
-            return identity.post().uri("/login").body(body).retrieve()
-                .body(com.fasterxml.jackson.databind.JsonNode.class);
+            var request = identity.method(method).uri(path);
+            if (authorization != null) request.header("Authorization", authorization);
+            if (body != null) request.body(body);
+            return request.retrieve().body(JsonNode.class);
         } catch (HttpClientErrorException ex) {
-            throw new ResponseStatusException(ex.getStatusCode(), "Correo o contraseña incorrectos o inválidos");
+            var problem = ex.getResponseBodyAs(JsonNode.class);
+            String message = problem == null ? "Solicitud inválida" : problem.path("error").asText("Solicitud inválida");
+            throw new ResponseStatusException(ex.getStatusCode(), message);
         } catch (RestClientException ex) {
-            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Identidad no disponible");
+            throw new ResponseStatusException(SERVICE_UNAVAILABLE, "Identidad o recuperación no disponible");
         }
     }
 

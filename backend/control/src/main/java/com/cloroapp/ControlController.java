@@ -24,7 +24,7 @@ class ControlController {
     }
 
     @PostMapping("/login")
-    JsonNode login(@RequestBody JsonNode login) { return client.login(login); }
+    JsonNode login(@RequestBody JsonNode login) { return client.account(org.springframework.http.HttpMethod.POST, "/login", null, login); }
 
     @SecurityRequirement(name = "session")
     @DeleteMapping("/session")

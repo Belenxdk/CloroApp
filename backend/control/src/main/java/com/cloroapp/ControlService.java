@@ -169,6 +169,10 @@ class ControlService {
         var number = row.path("value");
         if (!number.isNumber()) throw new IllegalArgumentException("Cloro inválido");
         var value = number.doubleValue();
+        if (row.has("extras") && (!row.get("extras").isTextual() || row.get("extras").asText().length() > 1000)) {
+            throw new IllegalArgumentException("Observaciones de hasta 1000 caracteres");
+        }
+        if (value > Float.MAX_VALUE) throw new IllegalArgumentException("Cloro fuera de escala");
         var range = rules.range(point.id);
         var status = range.level(value);
         verifyLocation(row.path("coordinates"), time);
@@ -219,7 +223,7 @@ class ControlService {
             var actions = entries.findByPointIdAndKindOrderByOccurredDescIdDesc(point.id, "action")
                 .stream().filter(action -> incident.id.equals(action.parent.id)).toList();
             var now = System.currentTimeMillis();
-            if (actions.isEmpty() || reading.occurred < actions.getFirst().occurred
+            if (actions.isEmpty() || reading.occurred <= actions.getFirst().occurred
                     || now - reading.occurred > rules.staleMinutes * 60_000L
                     || !rules.range(point.id).level(body(reading).path("value").asDouble()).equals("NORMAL")) {
                 throw new IllegalArgumentException("Falta acción y medición normal reciente posterior");
@@ -306,6 +310,7 @@ class ControlService {
     }
 
     private static void checkText(JsonNode row, String field) {
+        if (!row.path(field).isTextual()) throw new IllegalArgumentException("Se requiere texto");
         var text = row.path(field).asText("").strip();
         if (text.length() < 5 || text.length() > 1000) throw new IllegalArgumentException("Descripción inválida");
         ((ObjectNode) row).put(field, text);

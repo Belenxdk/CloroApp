@@ -80,6 +80,17 @@ class ControlTest {
                 org.hamcrest.Matchers.hasItem(12)));
     }
 
+    @Test void administratorCannotOperateOrClose() throws Exception {
+        role("Bearer admin", "Administrador");
+        mvc.perform(post("/simulate").header(AUTH,"Bearer admin")).andExpect(status().isForbidden());
+        event("Bearer admin", "e-admin", "reading", "readings", """
+            {"id":"r-admin","point":"P01","value":4.1,"time":10}
+            """).andExpect(status().isForbidden());
+        event("Bearer admin", "e-close-admin", "incident", "incidents", """
+            {"id":"alert-other","point":"P01","closed":true}
+            """).andExpect(status().isForbidden());
+    }
+
     private void role(String token, String role) {
         when(client.profile(token)).thenReturn(new Client.Profile(role, role, List.of(role), List.of("F1"), ""));
     }
