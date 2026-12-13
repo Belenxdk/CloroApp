@@ -15,10 +15,19 @@ import com.example.cloroapp.R
 class AlertNotifier(private val context:Context) {
  fun show(id:String,title:String,text:String) {
   if(Build.VERSION.SDK_INT>=33 && ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return
+  if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
   val manager=context.getSystemService(NotificationManager::class.java)
-  if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(NotificationChannel("cloro_alerts","Alertas de cloro demo",NotificationManager.IMPORTANCE_HIGH))
+  if(Build.VERSION.SDK_INT>=26)manager.createNotificationChannel(NotificationChannel("cloro_alerts","Alertas de cloro",NotificationManager.IMPORTANCE_HIGH))
   val intent=Intent(context,MainActivity::class.java).putExtra("open_alerts",true).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
   val pending=PendingIntent.getActivity(context,1,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  NotificationManagerCompat.from(context).notify(id.hashCode(),NotificationCompat.Builder(context,"cloro_alerts").setSmallIcon(R.drawable.ic_water).setContentTitle(title).setContentText(text).setContentIntent(pending).setAutoCancel(true).build())
+  val alert = NotificationCompat.Builder(context,"cloro_alerts")
+   .setSmallIcon(R.drawable.ic_water).setContentTitle(title).setContentText(text)
+   .setContentIntent(pending).setAutoCancel(true).setOnlyAlertOnce(true).build()
+  try {
+   NotificationManagerCompat.from(context).notify(id, 1, alert)
+  } catch (_: SecurityException) {
+   // Android puede revocar el permiso entre la comprobación y notify. La alerta sigue en la app.
+   android.util.Log.w("CloroApp","Notificación bloqueada por el sistema")
+  }
  }
 }

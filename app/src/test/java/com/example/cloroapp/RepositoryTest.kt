@@ -108,6 +108,45 @@ class RepositoryTest {
         }
     }
 
+    @Test fun conflictAfterRestartPreservesOnlyTheOutstandingEvents() = runBlocking {
+        MockWebServer().use { server ->
+            val prefs = memoryPreferences()
+            val repo = CloroRepository(prefs,companyConfig())
+            repo.demo = false
+            repo.apiUrl = server.url("/").toString()
+            repo.owner = "U03"
+            val snapshot = Snapshot(readings=listOf(Reading("m","P01",4.0,1)))
+            val first = JSONObject().put("id","first")
+            val last = JSONObject().put("id","last")
+            repo.commit(snapshot,first)
+            repo.commit(snapshot,last)
+            val restored = CloroRepository(prefs,companyConfig()).apply { owner = "U03" }
+            assertEquals(snapshot,restored.load())
+            server.enqueue(MockResponse().setBody("""{"duplicate":true,"accepted":true}"""))
+            server.enqueue(MockResponse().setResponseCode(409))
+            assertTrue(runCatching { restored.flush() }.isFailure)
+            assertEquals(listOf(last.toString()),restored.pending())
+            server.enqueue(MockResponse().setBody("""{"accepted":true}"""))
+            restored.flush()
+            assertTrue(restored.pending().isEmpty())
+            assertEquals(snapshot,restored.load())
+        }
+    }
+
+    @Test fun rejectsDamagedImagesWithoutLeavingFiles() = runBlocking {
+        MockWebServer().use { server ->
+            val repo = CloroRepository(memoryPreferences(),companyConfig())
+            repo.apiUrl = server.url("/").toString()
+            val dir = temporary.newFolder("empty")
+            for (image in listOf("bad","invalid")) {
+                server.enqueue(MockResponse().setBody("""[{"id":"1-test"}]"""))
+                server.enqueue(MockResponse().setBody(image))
+                assertTrue(runCatching { repo.retrieveEvidence("P01",dir) }.isFailure)
+                assertEquals(0,dir.list()!!.size)
+            }
+        }
+    }
+
     @Test fun rejectsInvalidSourcesAndPersistedRules() {
         val defaults = companyConfig()
         val repo = CloroRepository(memoryPreferences(), defaults)

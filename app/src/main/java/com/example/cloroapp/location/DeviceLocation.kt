@@ -24,7 +24,7 @@ fun Context.hasCloroLocation() = listOf(
 @SuppressLint("MissingPermission")
 suspend fun captureLocation(context: Context): Coordinates = withContext(Dispatchers.Main.immediate) {
     check(context.hasCloroLocation()) { "Permiso de ubicación denegado" }
-    val manager = context.getSystemService(LocationManager::class.java)
+    val manager = checkNotNull(context.getSystemService(LocationManager::class.java)) { "Dispositivo sin ubicación" }
     val precise = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED
     val providers = buildList {
@@ -45,7 +45,7 @@ suspend fun captureLocation(context: Context): Coordinates = withContext(Dispatc
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
                 override fun onLocationChanged(location: Location) {
-                    if (location.time < started - 5_000 || !location.hasAccuracy()) return
+                    if (location.time < started - 5_000 || location.time > System.currentTimeMillis() || !location.hasAccuracy()) return
                     val coordinates = Coordinates(location.latitude, location.longitude,
                         location.accuracy.toDouble(), location.time)
                     if (coordinates.valid() && continuation.isActive) {

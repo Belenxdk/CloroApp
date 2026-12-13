@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
+import com.example.cloroapp.network.userMessage
 import kotlinx.coroutines.*
 
 @Composable
@@ -25,6 +26,7 @@ fun PhotoEvidence(point: String, vm: com.example.cloroapp.viewmodel.CloroViewMod
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val folder = remember(point, namespace) {
+        require(point.matches(Regex("[a-zA-Z0-9_-]{1,100}")))
         val root = if (namespace == "local") "evidence" else "evidence-server/$namespace"
         File(context.filesDir, "$root/$point")
     }
@@ -91,7 +93,7 @@ fun PhotoEvidence(point: String, vm: com.example.cloroapp.viewmodel.CloroViewMod
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
-                        status = error.message ?: "No se pudieron consultar las evidencias"
+                        status = error.userMessage()
                     } finally { saving = false }
                 }
             }) { Text("Consultar evidencias del servidor") }
@@ -112,7 +114,7 @@ fun PhotoEvidence(point: String, vm: com.example.cloroapp.viewmodel.CloroViewMod
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
-                                status = error.message ?: "No se pudo enviar la evidencia"
+                                status = error.userMessage()
                             } finally { saving = false }
                         }
                     }) { Text("Enviar evidencia al servidor") }
@@ -164,6 +166,7 @@ private fun saveEvidence(source: File, folder: File) {
     val temporary = File.createTempFile("evidence-", ".tmp", folder)
     try {
         temporary.outputStream().use { check(scaled.compress(Bitmap.CompressFormat.JPEG, 84, it)) }
+        check(temporary.length() in 4L..2_000_000L) { "Imagen demasiado grande para compartir" }
         check(temporary.renameTo(destination))
     } finally {
         temporary.delete()

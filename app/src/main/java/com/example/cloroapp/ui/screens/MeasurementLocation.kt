@@ -53,9 +53,11 @@ fun MeasurementLocation(vm: CloroViewModel, coordinates: Coordinates?, onCapture
             loadingWeather = true
             weatherError = null
             scope.launch {
+                weather = null
                 try { weather = vm.weather(coordinates) }
                 catch (error: CancellationException) { throw error }
-                catch (error: Exception) { weatherError = "No se pudo consultar Open-Meteo" }
+                catch (error: IllegalArgumentException) { weatherError = error.message }
+                catch (error: Exception) { weatherError = "Clima no disponible. Puede guardar la medición y reintentar más tarde." }
                 finally { loadingWeather = false }
             }
         }) { Text(if (loadingWeather) "Consultando…" else "Consultar clima de esta ubicación") }

@@ -69,6 +69,29 @@ class CloroViewModelTest {
         assertTrue(vm.data.actions.first { it.incident == incident.id }.resolution.startsWith("Validada"))
     }
 
+    @Test fun repeatsDoNotDuplicateNotificationsAndPreferencesAreRespected() = verify { vm, complete, notifications ->
+        vm.login("supervisor1@cloro.demo","Cloro2026!")
+        complete()
+        for (value in listOf("1.2","1.3","1.5")) {
+            vm.saveReading("P01",value,"")
+            complete()
+        }
+        assertEquals(1,notifications.size)
+        vm.saveReading("P01","6.5","")
+        complete()
+        assertEquals(2,notifications.size)
+        vm.saveConfig(org.json.JSONObject(vm.defaultConfig()).put("notifyWarning",false).toString())
+        complete()
+        vm.saveReading("P01","2.3","")
+        complete()
+        assertEquals(2,notifications.size)
+        vm.saveConfig(org.json.JSONObject(vm.defaultConfig()).put("notificationsEnabled",false).toString())
+        complete()
+        vm.saveReading("P01","1.1","")
+        complete()
+        assertEquals(2,notifications.size)
+    }
+
     @Test fun filtersAndExportsReportsAndProtectsSpreadsheetCells() = verify { vm, advance, _ ->
         vm.login("operario1@cloro.demo", "Cloro2026!")
         advance()

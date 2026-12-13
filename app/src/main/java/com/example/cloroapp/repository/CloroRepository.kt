@@ -95,6 +95,7 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
  }
  suspend fun archivePoint(id: String) { remote().archivePoint(id).text() }
  suspend fun uploadEvidence(point: String, file: File) {
+  require(file.isFile && file.length() in 4L..2_000_000L) { "Imagen no disponible o de más de 2 MB" }
   val id = file.nameWithoutExtension
   val captured = id.substringBefore('-').toLong()
   val body = MultipartBody.Part.createFormData("image", file.name, file.asRequestBody("image/jpeg".toMediaType()))
@@ -127,7 +128,12 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
        }
       }
      }
-     check(temporary.renameTo(newFile))
+     java.io.RandomAccessFile(temporary, "r").use { image ->
+      require(image.readUnsignedShort() == 0xffd8) { "Formato de imagen inválido" }
+      image.seek(image.length() - 2)
+      require(image.readUnsignedShort() == 0xffd9) { "Imagen JPEG incompleta" }
+     }
+     check(temporary.renameTo(newFile)) { "No se pudo guardar la imagen en este equipo" }
     } finally { temporary.delete() }
    }
   }

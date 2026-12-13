@@ -165,9 +165,11 @@ class CloroViewModel internal constructor(
   return s.copy(incidents=incidents)
  }
  private fun notifyChanges(before:Snapshot) {
-  if(role !in listOf("Operario","Supervisor"))return
+  if(!config.enabled("notificationsEnabled") || !can("action") ||
+     role !in config.json.getJSONArray("notifyRoles").strings())return
   val ids=visiblePoints().map { it.id }
   data.incidents.filter { !it.closed && it.point in ids }.forEach { i->
+   if(i.level=="WARNING" && !config.enabled("notifyWarning"))return@forEach
    val old=before.incidents.find { it.id==i.id }
    if(old==null || old.level!=i.level || old.direction!=i.direction)showAlert(i.id,"${if(i.level=="CRITICAL")"Crítico" else "Advertencia"} · ${i.point}",i.direction)
   }
