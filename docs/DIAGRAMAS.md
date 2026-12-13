@@ -5,6 +5,7 @@
 ```mermaid
 flowchart LR
   Compose --> ViewModel
+  ViewModel --> AccountRepository --> Control
   ViewModel --> CloroRepository
   CloroRepository --> SharedPreferences
   CloroRepository -->|Retrofit y Bearer| Control
@@ -20,6 +21,11 @@ flowchart LR
 
 ```mermaid
 flowchart TD
+  Acceso --> Registro --> Pendiente
+  Acceso --> Recuperacion --> Restablecer
+  Acceso -->|Administrador| Usuarios
+  Usuarios --> Perfil
+  Ajustes --> Perfil
   Acceso --> Inicio
   Inicio --> Puntos
   Inicio --> Alertas
@@ -67,6 +73,11 @@ erDiagram
     string role_name
     string farms
     string password_hash
+    boolean enabled
+    long session_version
+    long request_until
+    long reset_until
+    string reset_hash
   }
   FARMS ||--o{ BARNS : contiene
   BARNS ||--o{ POINTS : agrupa
