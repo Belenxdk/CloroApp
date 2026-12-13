@@ -106,7 +106,7 @@ class CloroViewModelTest {
         vm.saveConfig(vm.defaultConfig())
         advance()
         assertFalse(vm.isError)
-        vm.setSource(false, "http://localhost:8080")
+        vm.setSource(false, "http://localhost:8082")
         advance()
         assertFalse(vm.demo)
         assertNull(vm.user)

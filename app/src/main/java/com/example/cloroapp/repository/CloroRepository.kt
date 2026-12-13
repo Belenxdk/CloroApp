@@ -43,7 +43,7 @@ class CloroRepository internal constructor(private val prefs: SharedPreferences,
   check(editor.commit()) { "No se pudo guardar localmente" }
  }
  var apiUrl:String
-  get()=prefs.getString("api","http://10.0.2.2:8080")!!
+  get()=prefs.getString("api","http://10.0.2.2:8082")!!
   set(value) {
    val url = value.trim().toHttpUrl()
    require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)

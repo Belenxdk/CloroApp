@@ -9,8 +9,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--control", default="http://127.0.0.1:8082")
-parser.add_argument("--identity", default="http://127.0.0.1:8081")
+parser.add_argument("--control", default="http://127.0.0.1:" + os.getenv("CLORO_CONTROL_PORT", "8082"))
+parser.add_argument("--identity", default="http://127.0.0.1:" + os.getenv("CLORO_IDENTITY_PORT", "8081"))
 parser.add_argument("--output", type=Path)
 parser.add_argument("--recheck", help="ID de punto de una ejecución anterior, tras reiniciar control")
 args = parser.parse_args()

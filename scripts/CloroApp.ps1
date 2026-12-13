@@ -1,11 +1,12 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)]
     [ValidateSet('Configurar','Requisitos','Bases','Iniciar','Detener','Pruebas','Cobertura','Compilar','Firma','Verificar','Evidencias')]
     [string] $Accion,
     [ValidateSet('H2','MySQL')] [string] $Base = 'H2',
     [string] $Destino,
-    [ValidateRange(1,65535)] [int] $PuertoControl = 8082,
+    [ValidateRange(1,65535)] [int] $PuertoControl = $(if ($env:CLORO_CONTROL_PORT) { $env:CLORO_CONTROL_PORT } else { 8082 }),
+    [ValidateRange(1,65535)] [int] $PuertoIdentity = $(if ($env:CLORO_IDENTITY_PORT) { $env:CLORO_IDENTITY_PORT } else { 8081 }),
     [switch] $HttpAcademico
 )
 $ErrorActionPreference = 'Stop'
@@ -15,8 +16,49 @@ $gradle = if ($windowsHost) { '.\gradlew.bat' } else { './gradlew' }
 $python = if ($windowsHost) { 'py' } else { 'python3' }
 if (!$Destino) { $Destino = Join-Path $raiz 'build/entrega' }
 $estado = Join-Path $raiz 'build/servicios'
+$maven = 'mvn'
+if (!(Get-Command mvn -ErrorAction SilentlyContinue) -and $windowsHost) {
+    $instalado = Get-ChildItem "$HOME/.m2/wrapper/dists" -Filter mvn.cmd -File -Recurse -ErrorAction SilentlyContinue |
+        Where-Object FullName -Match 'apache-maven-3[.]9[.]' |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if ($instalado) { $maven = $instalado.FullName }
+}
+if ($windowsHost -and !(Get-Command py -ErrorAction SilentlyContinue)) { $python = 'python' }
+
+function Comprobar-Java {
+    if (!(Get-Command javac -ErrorAction SilentlyContinue) -or !(Get-Command java -ErrorAction SilentlyContinue)) {
+        throw 'Instala JDK 21 y agrega su directorio bin a PATH.'
+    }
+    $version = & javac -version
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch '^javac 21(\.|$)') { throw "Se necesita JDK 21. Encontrado $version." }
+    if ($windowsHost -and $env:JAVA_HOME -and !(Test-Path "$env:JAVA_HOME/bin/javac.exe")) { throw 'Corrige JAVA_HOME.' }
+}
+
+function Comprobar-Puertos {
+    if ($PuertoIdentity -eq $PuertoControl) { throw 'Usa puertos distintos para Identity y Control.' }
+    $activos = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    $ocupados = @($activos.Port | Where-Object { $_ -in $PuertoIdentity,$PuertoControl } | Sort-Object -Unique)
+    if ($ocupados.Count) { throw "Puertos ocupados ($ocupados). Cambia -PuertoIdentity y -PuertoControl o CLORO_IDENTITY_PORT y CLORO_CONTROL_PORT." }
+}
+
+function Comprobar-Bases {
+    if ($Base -eq 'MySQL') {
+        foreach ($port in 3307,3308) {
+            $socket = [Net.Sockets.TcpClient]::new()
+            try { $socket.Connect('127.0.0.1', $port) }
+            catch { throw "MySQL no responde en $port. Ejecuta Bases -Base MySQL y revisa Docker." }
+            finally { $socket.Dispose() }
+        }
+        if (!$env:CLORO_IDENTITY_DB_PASSWORD -or !$env:CLORO_CONTROL_DB_PASSWORD) {
+            throw 'Define CLORO_IDENTITY_DB_PASSWORD y CLORO_CONTROL_DB_PASSWORD para las dos bases.'
+        }
+    } else { New-Item -ItemType Directory -Path 'data' -Force | Out-Null }
+}
 
 function Ejecutar([string] $programa, [string[]] $argumentos) {
+    if (!(Get-Command $programa -ErrorAction SilentlyContinue)) {
+        throw "Falta $programa. Revisa PATH, Maven 3.9+, gradlew.bat o las herramientas del SDK."
+    }
     & $programa @argumentos
     if ($LASTEXITCODE -ne 0) { throw "$programa devolvió código $LASTEXITCODE." }
 }
@@ -58,7 +100,9 @@ function Iniciar-Servicio([string] $nombre, [int] $puerto, [int] $dbPort, [strin
         $env:DB_PASSWORD = ''
     }
     $jar = "backend/$nombre/target/$nombre-2.2.0.jar"
-    $proceso = Start-Process -FilePath 'java' -ArgumentList @('-jar', $jar) -WorkingDirectory $raiz -PassThru `
+    $opciones = @{}
+    if ($windowsHost) { $opciones.WindowStyle = 'Hidden' }
+    $proceso = Start-Process @opciones -FilePath 'java' -ArgumentList @('-jar', $jar) -WorkingDirectory $raiz -PassThru `
         -RedirectStandardOutput (Join-Path $estado "$nombre.log") `
         -RedirectStandardError (Join-Path $estado "$nombre.err")
     @{ id = $proceso.Id; started = $proceso.StartTime.ToUniversalTime().Ticks } |
@@ -75,6 +119,7 @@ function Iniciar-Servicio([string] $nombre, [int] $puerto, [int] $dbPort, [strin
 
 Push-Location $raiz
 try {
+    if ($Accion -in 'Requisitos','Iniciar','Pruebas','Compilar','Firma','Cobertura') { Comprobar-Java }
     switch ($Accion) {
         'Configurar' {
             Usar-Sdk
@@ -84,12 +129,17 @@ try {
         'Requisitos' {
             Ejecutar 'java' @('-version')
             Ejecutar 'javac' @('-version')
-            Ejecutar 'mvn' @('-version')
+            Ejecutar $maven @('-version')
             Ejecutar $gradle @('--version')
             Usar-Sdk
             if (!(Test-Path (Join-Path $env:ANDROID_HOME 'platforms/android-36/android.jar'))) {
                 throw 'Instala la plataforma Android 36.'
             }
+            if (!(Test-Path './gradle/wrapper/gradle-wrapper.jar')) { throw 'Falta gradle-wrapper.jar.' }
+            if (!(Test-Path "$env:ANDROID_HOME/build-tools/36.0.0")) { throw 'Instala Build Tools 36.0.0.' }
+            Ejecutar "$env:ANDROID_HOME/platform-tools/adb" @('devices')
+            Ejecutar $python @('--version')
+            Comprobar-Puertos
             if ($Base -eq 'MySQL') { Ejecutar 'docker' @('compose','version') }
         }
         'Bases' {
@@ -98,15 +148,21 @@ try {
             } else { New-Item -ItemType Directory -Path 'data' -Force | Out-Null }
         }
         'Iniciar' {
-            Ejecutar 'mvn' @('-B','-f','backend/pom.xml','package')
+            Comprobar-Puertos
+            Comprobar-Bases
+            if (!$env:CLORO_ADMIN_PASSWORD) { Write-Warning 'Sin CLORO_ADMIN_PASSWORD no se creará el administrador inicial.' }
+            if (!$env:CLORO_DEMO_PASSWORD -or $env:CLORO_SEED -ne 'true') { Write-Warning 'Semillas de laboratorio incompletas. En bases nuevas faltarán cuentas o puntos.' }
+            Ejecutar $maven @('-B','-f','backend/pom.xml','package')
             New-Item -ItemType Directory -Path $estado -Force | Out-Null
             $anterior = @{}
-            foreach ($nombre in 'DB_URL','DB_USER','DB_PASSWORD','SERVER_PORT') {
+            foreach ($nombre in 'DB_URL','DB_USER','DB_PASSWORD','SERVER_PORT','IDENTITY_URL') {
                 $anterior[$nombre] = [Environment]::GetEnvironmentVariable($nombre, 'Process')
             }
             try {
-                Iniciar-Servicio 'identity' 8081 3307 $env:CLORO_IDENTITY_DB_PASSWORD
+                $env:IDENTITY_URL = "http://127.0.0.1:$PuertoIdentity"
+                Iniciar-Servicio 'identity' $PuertoIdentity 3307 $env:CLORO_IDENTITY_DB_PASSWORD
                 Iniciar-Servicio 'control' $PuertoControl 3308 $env:CLORO_CONTROL_DB_PASSWORD
+                Write-Host "Identity $env:IDENTITY_URL y Control http://127.0.0.1:$PuertoControl activos."
             } finally {
                 foreach ($nombre in $anterior.Keys) {
                     [Environment]::SetEnvironmentVariable($nombre, $anterior[$nombre], 'Process')
@@ -126,7 +182,7 @@ try {
             if ($Base -eq 'MySQL') { Ejecutar 'docker' @('compose','-f','backend/compose.yaml','stop') }
         }
         'Pruebas' {
-            Ejecutar 'mvn' @('-B','-f','backend/pom.xml','test')
+            Ejecutar $maven @('-B','-f','backend/pom.xml','test')
             Ejecutar $gradle @(':app:testDebugUnitTest')
         }
         'Cobertura' { Ejecutar $gradle @(':app:createDebugUnitTestCoverageReport') }
@@ -145,7 +201,7 @@ try {
             New-Item -ItemType Directory -Force -Path $Destino | Out-Null
             Copy-Item -LiteralPath $apk -Destination (Join-Path $Destino 'CloroApp-2.2.apk')
         }
-        'Verificar' { Ejecutar $python @('scripts/verificar_api.py', '--control', "http://127.0.0.1:$PuertoControl") }
+        'Verificar' { Ejecutar $python @('scripts/verificar_api.py', '--identity', "http://127.0.0.1:$PuertoIdentity", '--control', "http://127.0.0.1:$PuertoControl") }
         'Evidencias' {
             $informes = 'app/build/test-results/testDebugUnitTest'
             if (Test-Path $informes) {
@@ -153,7 +209,7 @@ try {
                 Get-ChildItem $informes -Filter 'TEST-*.xml' | Copy-Item -Destination (Join-Path $Destino 'junit-android')
             }
             New-Item -ItemType Directory -Path $Destino -Force | Out-Null
-            Ejecutar $python @('scripts/verificar_api.py', '--control', "http://127.0.0.1:$PuertoControl", '--output', (Join-Path $Destino 'api.txt'))
+            Ejecutar $python @('scripts/verificar_api.py', '--identity', "http://127.0.0.1:$PuertoIdentity", '--control', "http://127.0.0.1:$PuertoControl", '--output', (Join-Path $Destino 'api.txt'))
             $cobertura = 'app/build/reports/coverage/test/debug/report.xml'
             if (Test-Path $cobertura) {
                 Ejecutar $python @('scripts/resumir_cobertura.py', $cobertura) |
