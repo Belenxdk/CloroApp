@@ -63,7 +63,7 @@ fun MeasurementLocation(vm: CloroViewModel, coordinates: Coordinates?, onCapture
         }) { Text(if (loadingWeather) "Consultando…" else "Consultar clima de esta ubicación") }
         weather?.let {
             Text("${it.condition()} · ${it.temperature_2m} °C · Humedad ${it.relative_humidity_2m}%")
-            Text("Precipitación ${it.precipitation} mm · Actualizado ${it.time} · Open-Meteo")
+            Text("Precipitación ${it.precipitation} mm · Actualizado ${it.time?.replace('T', ' ')} · Open-Meteo")
         }
         weatherError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }

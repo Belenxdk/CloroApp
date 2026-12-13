@@ -44,7 +44,13 @@ private val teal=Color(0xFF126F66)
 fun date(t:Long)=if(t==0L)"Sin sincronización" else SimpleDateFormat("dd/MM/yyyy HH:mm",Locale.forLanguageTag("es-CL")).format(Date(t))
 fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING->Color(0xFF986000);Level.CRITICAL->Color(0xFFB82E3A);else->Color.Gray }
 @Composable fun CloroApp(vm:CloroViewModel,width:WindowWidthSizeClass,alertRequest:Int,requestPermission:()->Unit) {
- MaterialTheme(colorScheme=lightColorScheme(primary=teal,secondary=Color(0xFF4F647B),background=Color(0xFFF4F7F8))) {
+ MaterialTheme(colorScheme=lightColorScheme(
+  primary=teal, secondary=Color(0xFF415D5B), background=Color(0xFFF2F7F6),
+  surface=Color.White, surfaceContainer=Color.White, surfaceContainerLow=Color(0xFFF6FAF9),
+  surfaceContainerHighest=Color.White, surfaceVariant=Color(0xFFE7F0EF),
+  secondaryContainer=Color(0xFFC9EEE7), onSecondaryContainer=Color(0xFF064E45),
+  onSurface=Color(0xFF152F2B), onSurfaceVariant=Color(0xFF405E59),outline=Color(0xFF627B76)
+ )) {
   val owner=LocalLifecycleOwner.current
   var foreground by remember { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
   DisposableEffect(owner) { val observer=LifecycleEventObserver { _,_ -> foreground=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) };owner.lifecycle.addObserver(observer);onDispose { owner.lifecycle.removeObserver(observer) } }
@@ -78,7 +84,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
       if(!admin) Text("${if(vm.offline)"Sin conexión" else if(vm.demo)"Guardado en este teléfono" else "Datos compartidos"} · ${date(vm.data.synced)}",Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
       Feedback(vm)
       AnimatedVisibility(vm.pending>0) {
-       Text("${vm.pending} eventos pendientes · Pulse Actualizar",Modifier.padding(horizontal=16.dp),
+       Text(if(vm.pending==1)"1 evento pendiente · Pulse Actualizar" else "${vm.pending} eventos pendientes · Pulse Actualizar",Modifier.padding(horizontal=16.dp),
         style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
       }
       NavHost(navController=nav,startDestination=start,modifier=Modifier.weight(1f),
@@ -105,7 +111,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
 @Composable fun Brand() { Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { Image(painterResource(R.drawable.ic_water),contentDescription="Gota de agua",modifier=Modifier.size(52.dp));Column { Text("CloroApp",style=MaterialTheme.typography.headlineLarge,color=teal);Text("Monitoreo de agua") } } }
 @Composable fun Stat(title:String,value:String) { Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) { Text(value,style=MaterialTheme.typography.headlineMedium,color=teal);Text(title) } } }
 @Composable fun Home(vm:CloroViewModel,width:WindowWidthSizeClass,onOpen:(String)->Unit) {
- val points=vm.visiblePoints();val active=vm.data.incidents.count { !it.closed && points.any { p->p.id==it.point } }
+ val points=vm.visiblePoints().filter { it.active };val active=vm.data.incidents.count { !it.closed && points.any { p->p.id==it.point } }
  val context=LocalContext.current
  var exportText by remember { mutableStateOf("") }
  var exportStatus by remember { mutableStateOf("") }
@@ -126,18 +132,27 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
 @Composable fun PointCard(p:Point,vm:CloroViewModel,onOpen:(String)->Unit) {
  val reading=vm.latest(p.id);val level=vm.level(p.id)
  Card(Modifier.fillMaxWidth().clickable { onOpen(p.id) }) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-  Text(p.name,style=MaterialTheme.typography.titleMedium);Text("${p.farmName} · ${p.barn.ifBlank { "Sin galpón" }} · ${p.id}",style=MaterialTheme.typography.bodySmall)
+  Text(if(p.active)p.name else "Archivado · ${p.name}",style=MaterialTheme.typography.titleMedium);Text("${p.farmName} · ${p.barn.ifBlank { "Sin galpón" }} · ${p.id}",style=MaterialTheme.typography.bodySmall)
   Text(if(reading==null)"Sin mediciones" else "${vm.config.format(reading.value)} ${vm.config.json.getString("unit")}",style=MaterialTheme.typography.headlineMedium)
   Text(level.label+if(level!=Level.NORMAL)" · ${vm.direction(p.id)}" else "",color=levelColor(level));Text("${date(reading?.time ?: 0)}${if(vm.stale(p.id))" · Dato desactualizado" else ""}",style=MaterialTheme.typography.bodySmall)
  } }
 }
 @Composable fun Points(vm:CloroViewModel,onOpen:(String)->Unit) {
- var farm by rememberSaveable { mutableStateOf("Todas") };val points=vm.visiblePoints()
+ var farm by rememberSaveable { mutableStateOf("Todas") }
+ var archived by rememberSaveable { mutableStateOf(false) }
+ val points=vm.visiblePoints()
+ val filtered=points.filter { (archived || it.active) && (farm=="Todas" || it.farmName==farm) }
  LazyColumn(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
   if (!vm.demo && vm.can("close")) item { PointAdministration(vm, points) }
   item { Text("Granjas y puntos",style=MaterialTheme.typography.headlineSmall);Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) { (listOf("Todas")+points.map { it.farmName }.distinct()).forEach { name -> FilterChip(selected=farm==name,onClick={farm=name},label={Text(name)}) } } }
-  items(points.filter { farm=="Todas" || it.farmName==farm },key={it.id}) { PointCard(it,vm,onOpen) }
-  if(points.isEmpty())item { Text("No hay puntos guardados para este usuario.") }
+  if(points.any { !it.active })item {
+   Row(verticalAlignment=Alignment.CenterVertically) {
+    Checkbox(archived,{archived=it})
+    Text("Incluir puntos archivados")
+   }
+  }
+  items(filtered,key={it.id}) { PointCard(it,vm,onOpen) }
+  if(filtered.isEmpty())item { Text("No hay puntos para este filtro.") }
  }
 }
 @Composable fun Alerts(vm:CloroViewModel,onOpen:(String)->Unit) {
@@ -251,7 +266,7 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   if(!demo) FormField("URL de Control",url,{url=it},Fields.server.error(url),kind=KeyboardType.Uri)
   Button(onClick={vm.setSource(demo,url)},enabled=!vm.busy && (demo || Fields.server.error(url)==null),
    modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Guardar origen")}
-  Text("Mediciones por sincronizar: ${vm.pending}. En modo local se guardan solo en este celular. El servidor incluido permite probar consumo HTTP y compartir registros.")
+  Text("Las mediciones locales permanecen en el dispositivo. En modo conectado, Actualizar envía los eventos guardados.")
 
   Text("Normal: ${vm.config.number("normalMin")}–${vm.config.number("normalMax")}. Crítico: menor que ${vm.config.number("criticalLow")} o mayor que ${vm.config.number("criticalHigh")}. Los restantes son advertencia. ")
   if(vm.can("close")) {

@@ -19,6 +19,10 @@ class MainActivity:ComponentActivity() {
  }
  override fun onCreate(savedInstanceState:Bundle?) {
   super.onCreate(savedInstanceState)
+  androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+   isAppearanceLightStatusBars = true
+   isAppearanceLightNavigationBars = true
+  }
   if(intent.getBooleanExtra("open_alerts",false))alertRequest++
   setContent { val vm:CloroViewModel=viewModel();CloroApp(vm,windowWidth(this),alertRequest) { if(Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS)
    else Toast.makeText(this,"Revise las notificaciones en los ajustes de la aplicación",Toast.LENGTH_SHORT).show() } }
