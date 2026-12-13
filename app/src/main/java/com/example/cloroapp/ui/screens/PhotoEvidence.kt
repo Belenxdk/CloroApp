@@ -142,7 +142,7 @@ private fun sampled(file: File, limit: Int): Bitmap? {
     return BitmapFactory.decodeFile(file.path, options)
 }
 
-private fun saveEvidence(source: File, folder: File) {
+internal fun saveEvidence(source: File, folder: File) {
     val bitmap = checkNotNull(sampled(source, 960))
     val orientation = ExifInterface(source.path)
         .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
