@@ -65,6 +65,27 @@ class IdentityTest {
         mvc.perform(get("/session").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
     }
 
+    @Test void profileOnlyChangesNameAndPasswordRevokesEverySession() throws Exception {
+        String token = "Bearer " + service.login("operario2@cloro.demo", "test-only").token();
+        String other = "Bearer " + service.login("operario2@cloro.demo", "test-only").token();
+        mvc.perform(put("/profile").header("Authorization", token).contentType("application/json")
+            .content("{\"name\":\"Ana\",\"role\":\"Administrador\"}")).andExpect(status().isBadRequest());
+        mvc.perform(put("/profile").header("Authorization", token).contentType("application/json")
+            .content("{\"name\":\"Ana\"}")).andExpect(status().isOk()).andExpect(jsonPath("$.name").value("Ana"));
+        mvc.perform(get("/session").header("Authorization", other)).andExpect(jsonPath("$.name").value("Ana"));
+        String form = """
+            {"current":"test-only","password":"changed-test","confirmation":"changed-test"}
+            """;
+        mvc.perform(put("/password").header("Authorization", token).contentType("application/json")
+            .content(form.replace("test-only","bad"))).andExpect(status().isForbidden());
+        mvc.perform(put("/password").header("Authorization", token).contentType("application/json")
+            .content(form)).andExpect(status().isNoContent());
+        for (String session : java.util.List.of(token, other)) {
+            mvc.perform(get("/session").header("Authorization", session)).andExpect(status().isUnauthorized());
+        }
+        service.login("operario2@cloro.demo", "changed-test");
+    }
+
     @Test void validatesLoginAndRevokesSession() throws Exception {
         var response = mvc.perform(post("/login").contentType("application/json")
             .content("""

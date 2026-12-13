@@ -89,14 +89,35 @@ class IdentityService {
     }
 
     Profile profile(String authorization) {
+        return view(account(authorization, false));
+    }
+
+    private Account account(String authorization, boolean lock) {
         var grant = sessions.get(token(authorization));
         if (grant == null || !grant.expiry().isAfter(Instant.now())) {
             throw new ResponseStatusException(UNAUTHORIZED, "Sesión vencida o inválida");
         }
-        var account = accounts.findById(grant.id())
+        return (lock ? accounts.lock(grant.id()) : accounts.findById(grant.id()))
             .filter(a -> a.enabled && a.sessionVersion == grant.version())
             .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "Inicie sesión nuevamente"));
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    Profile rename(String authorization, String name) {
+        var account = account(authorization, true);
+        account.displayName = name.strip();
         return view(account);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    void changePassword(String authorization, String current, String password, String confirmation) {
+        var account = account(authorization, true);
+        if (current.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72 ||
+                !passwords.matches(current, account.passwordHash)) {
+            throw new ResponseStatusException(FORBIDDEN, "La contraseña actual es incorrecta");
+        }
+        account.passwordHash = encode(password, confirmation);
+        account.sessionVersion++;
     }
 
     void requireAdmin(String authorization) {
