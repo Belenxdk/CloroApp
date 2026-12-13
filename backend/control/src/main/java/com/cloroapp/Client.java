@@ -1,11 +1,12 @@
 package com.cloroapp;
 
+import java.net.http.HttpClient;
 import java.time.Duration;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.http.HttpMethod;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -30,8 +31,9 @@ class Client {
     private final RestClient identity;
 
     Client(@Value("${cloro.identity-url}") String url) {
-        var factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofSeconds(2));
+        // HttpURLConnection puede descartar el cuerpo de un 401 en un POST.
+        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+        var factory = new JdkClientHttpRequestFactory(http);
         factory.setReadTimeout(Duration.ofSeconds(3));
         identity = RestClient.builder().requestFactory(factory).baseUrl(url).build();
     }
