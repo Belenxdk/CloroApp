@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import secrets
 import time
 import uuid
 from pathlib import Path
@@ -11,6 +12,7 @@ from urllib.request import Request, urlopen
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--control", default="http://127.0.0.1:" + os.getenv("CLORO_CONTROL_PORT", "8082"))
 parser.add_argument("--identity", default="http://127.0.0.1:" + os.getenv("CLORO_IDENTITY_PORT", "8081"))
+parser.add_argument("--accounts", action="store_true", help="Incluye cuentas y recuperación del perfil demo")
 parser.add_argument("--output", type=Path)
 parser.add_argument("--recheck", help="ID de punto de una ejecución anterior, tras reiniciar control")
 args = parser.parse_args()
@@ -33,7 +35,7 @@ def request(method, path, expected=200, *, token=None, data=None, content_type="
         code = response.code
         raw = response.read()
         kind = response.headers.get_content_type()
-    assert code == expected, f"{method} {path}: se esperaba {expected}, recibido {code} {raw[:500]}"
+    assert code == expected, f"{method} {path}: se esperaba {expected}, recibido {code}"
     line = f"{method} {path} -> {code}"
     log.append(line)
     print(line, flush=True)
@@ -51,6 +53,49 @@ def event(token, kind, row, *, event_id=None, expected=200):
     return request("POST", "/events", expected, token=token, data={
         "id": event_id or str(uuid.uuid4()), "type": kind, "payload": {key: [row]}
     })
+
+
+def check_accounts(operator, supervisor, manager):
+    admin = login("admin", supplied=os.environ["CLORO_ADMIN_PASSWORD"])["token"]
+    for bearer in (operator, supervisor, manager):
+        request("GET", "/users", 403, token=bearer)
+    request("POST", "/simulate", 403, token=admin)
+    email = f"qa-{uuid.uuid4().hex}@example.invalid"
+    original, changed, final = (secrets.token_urlsafe(18) for _ in range(3))
+    form = {"email": email, "name": "Alta QA", "password": original, "confirmation": original}
+    request("POST", "/register", 400, data={**form, "role": "Administrador"})
+    request("POST", "/register", 400, data={**form, "email": "invalido"})
+    request("POST", "/register", 201, data=form)
+    request("POST", "/register", 409, data={**form, "email": email.upper()})
+    credentials = {"email": email, "password": original}
+    request("POST", "/login", 403, data=credentials)
+    member = next(u for u in request("GET", "/users", token=admin) if u["email"] == email)
+    assert not member["enabled"] and not member["farms"] and "passwordHash" not in member
+    path = "/users/" + member["id"]
+    assignment = {"role": "Operario", "enabled": True, "farms": ["F1"]}
+    request("PUT", path, 403, token=supervisor, data=assignment)
+    request("PUT", path, 400, token=admin, data={**assignment, "role": "Administrador"})
+    request("PUT", path, 204, token=admin, data=assignment)
+    bearer = request("POST", "/login", data=credentials)["token"]
+    request("PUT", "/profile", 400, token=bearer, data={"name": "QA", "farms": ["F2"]})
+    request("PUT", "/profile", token=bearer, data={"name": "Perfil QA"})
+    assert request("GET", "/session", token=bearer)["name"] == "Perfil QA"
+    request("PUT", "/password", 204, token=bearer,
+            data={"current": original, "password": changed, "confirmation": changed})
+    request("GET", "/session", 401, token=bearer)
+    request("POST", "/login", 401, data=credentials)
+    bearer = request("POST", "/login", data={"email": email, "password": changed})["token"]
+    request("POST", "/recovery", 202, data={"email": email})
+    request("POST", path + "/recovery", 403, token=operator)
+    code = request("POST", path + "/recovery", token=admin)["token"]
+    reset = {"email": email, "token": code, "password": final, "confirmation": final}
+    request("POST", "/recovery/reset", 204, data=reset)
+    request("POST", "/recovery/reset", 400, data=reset)
+    request("GET", "/session", 401, token=bearer)
+    bearer = request("POST", "/login", data={"email": email, "password": final})["token"]
+    request("PUT", path, 204, token=admin, data={**assignment, "enabled": False})
+    request("GET", "/session", 401, token=bearer)
+    request("DELETE", "/session", 204, token=admin)
 
 
 def check_persistence(point_id):
@@ -75,6 +120,8 @@ else:
     supervisor = login("supervisor")["token"]
     operator = login("operario")["token"]
     manager = login("jefatura")["token"]
+    if args.accounts:
+        check_accounts(operator, supervisor, manager)
     direct = login("supervisor", base=args.identity)["token"]
     request("GET", "/session", token=direct, base=args.identity)
     request("DELETE", "/session", 204, token=direct, base=args.identity)
@@ -112,6 +159,7 @@ else:
         "time": stamp - 10, "replaces": reading["id"], "reason": "Corrección de prueba"}
     event(operator, "reading", corrected, expected=403)
     event(supervisor, "reading", corrected)
+    event(operator, "incident", incident, expected=403)
     event(supervisor, "incident", incident)
     source = Path(__file__).with_name("qa-evidence.jpg").read_bytes()
     photo_id = f"{stamp}-qa"

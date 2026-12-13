@@ -59,7 +59,10 @@ function Ejecutar([string] $programa, [string[]] $argumentos) {
     if (!(Get-Command $programa -ErrorAction SilentlyContinue)) {
         throw "Falta $programa. Revisa PATH, Maven 3.9+, gradlew.bat o las herramientas del SDK."
     }
+    # PowerShell 5 convierte avisos de stderr en errores si se redirige la salida.
+    $ErrorActionPreference = 'Continue'
     & $programa @argumentos
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -ne 0) { throw "$programa devolvió código $LASTEXITCODE." }
 }
 
