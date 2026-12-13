@@ -56,7 +56,7 @@ class CompanyConfig(val json: JSONObject) {
         require(users.isNotEmpty() && users.map{it.id}.distinct().size==users.size) { "Usuarios vacíos o repetidos" }
         require(users.all { u -> u.roles.size == 1 && u.roles.all { json.getJSONObject("roles").has(it) } }) { "Rol de usuario inexistente" }
         require(enabled("immutableMeasurements")) { "Se conserva auditoría: correcciones como nuevas lecturas" }
-        val implemented=setOf("read","measure","action","ack","close","correct","export")
+        val implemented=setOf("read","measure","action","ack","close","correct","export","users")
         json.getJSONObject("roles").let { roles -> roles.keys().forEach { r -> require(roles.getJSONArray(r).strings().all { it in implemented }) { "Permiso no implementado en $r" } } }
     }
 }

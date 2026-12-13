@@ -40,6 +40,7 @@
       "close",
       "correct"
     ],
+    "Administrador": ["users"],
     "Jefatura": [
       "read",
       "export"
