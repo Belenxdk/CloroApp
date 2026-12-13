@@ -1,5 +1,7 @@
 package com.example.cloroapp.navigation
 sealed class Route(val path:String,val title:String) {
+ object Profile:Route("profile","Mi perfil")
+ object Users:Route("users","Usuarios")
  object Home:Route("home","Resumen") {}
  object Points:Route("points","Puntos") {}
  object Alerts:Route("alerts","Alertas") {}

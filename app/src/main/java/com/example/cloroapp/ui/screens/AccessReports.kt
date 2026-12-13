@@ -17,37 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.cloroapp.viewmodel.CloroViewModel
 
-@Composable fun LoginScreen(vm:CloroViewModel) {
- var email by rememberSaveable { mutableStateOf("") };var password by remember { mutableStateOf("") }
- var help by rememberSaveable { mutableStateOf(false) };var connection by rememberSaveable { mutableStateOf(false) }
- var local by rememberSaveable { mutableStateOf(vm.demo) };var url by rememberSaveable { mutableStateOf(vm.api) }
- Box(Modifier.fillMaxSize().background(Color(0xFFF2F7F4)),contentAlignment=Alignment.Center) {
-  Column(Modifier.widthIn(max=480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
-   Brand();Text("El agua bajo control.",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color(0xFF173B37))
-   Text("Consulta tus puntos, registra controles y sigue cada alerta hasta su resolución.")
-   Card(colors=CardDefaults.cardColors(containerColor=Color.White),shape=RoundedCornerShape(24.dp)) {
-    Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-     Text("Iniciar sesión",style=MaterialTheme.typography.titleLarge)
-     OutlinedTextField(email,{email=it},label={Text("Correo electrónico")},singleLine=true,modifier=Modifier.fillMaxWidth())
-     OutlinedTextField(password,{password=it},label={Text("Contraseña")},visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
-     Button(onClick={vm.login(email,password)},enabled=!vm.busy && email.isNotBlank() && password.isNotBlank(),modifier=Modifier.fillMaxWidth().height(52.dp)){Text(if(vm.busy)"Ingresando…" else "Ingresar")}
-     if(vm.message.isNotBlank())Text(vm.message,color=MaterialTheme.colorScheme.error)
-    }
-   }
-   TextButton(onClick={help=!help}){Text("Ver cuentas de demostración")}
-   if(help)Text("Contraseña: Cloro2026!\noperario1@cloro.demo\nsupervisor1@cloro.demo\njefatura1@cloro.demo\n9 operarios, 3 supervisores y 3 jefaturas numerados.")
-   TextButton(onClick={connection=!connection}){Text("Conexión: ${if(vm.demo)"demostración local" else "API académica"}")}
-   if(connection) {
-    Row(verticalAlignment=Alignment.CenterVertically){Switch(local,{local=it});Text("Usar demostración local")}
-    if(!local)OutlinedTextField(url,{url=it},label={Text("URL del servidor")},modifier=Modifier.fillMaxWidth())
-    Button(onClick={vm.setSource(local,url)},enabled=!vm.busy){Text("Guardar conexión")}
-    Text("La demo funciona sin servidor. La API permite compartir registros entre celulares.",style=MaterialTheme.typography.bodySmall)
-   }
-   Text("Prototipo académico · Datos ficticios · DSY1105",style=MaterialTheme.typography.labelSmall)
-  }
- }
-}
-
 @Composable fun ReportsScreen(vm:CloroViewModel) {
  if(!vm.can("export")){Text("Reportes disponibles para jefatura");return}
  var farm by rememberSaveable { mutableStateOf("") };var point by rememberSaveable { mutableStateOf("") };var days by rememberSaveable { mutableStateOf(7) };var kind by rememberSaveable { mutableStateOf("Mediciones") }

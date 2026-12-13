@@ -1,6 +1,7 @@
-﻿@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.example.cloroapp.ui.screens
 
+import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,13 +50,15 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   DisposableEffect(owner) { val observer=LifecycleEventObserver { _,_ -> foreground=owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) };owner.lifecycle.addObserver(observer);onDispose { owner.lifecycle.removeObserver(observer) } }
   val nav=rememberNavController();val scope=rememberCoroutineScope();val drawer=rememberDrawerState(DrawerValue.Closed)
   val entry by nav.currentBackStackEntryAsState();val route=entry?.destination?.route
-  val destinations=listOf(Route.Home,Route.Points,Route.Alerts)+(if(vm.role=="Jefatura")listOf(Route.Reports) else emptyList())+Route.Settings
-  var showSettings by remember { mutableStateOf(false) }
-  LaunchedEffect(alertRequest,vm.user?.id) { if(vm.user!=null)nav.navigate(if(alertRequest>0)Route.Alerts.path else Route.Home.path) { popUpTo(Route.Home.path);launchSingleTop=true } }
+  val admin=vm.can("users") && !vm.demo
+  val start=if(admin) Route.Users.path else Route.Home.path
+  val destinations=if(admin) listOf(Route.Users,Route.Profile,Route.Settings) else listOf(Route.Home,Route.Points,Route.Alerts)+(if(vm.role=="Jefatura")listOf(Route.Reports) else emptyList())+Route.Settings
+  val drawerItems=if(admin) destinations else destinations+Route.Profile
+  LaunchedEffect(alertRequest,vm.user?.id) { if(vm.user!=null)nav.navigate(if(alertRequest>0 && !admin)Route.Alerts.path else start) { popUpTo(start);launchSingleTop=true } }
   LaunchedEffect(vm.user?.id,vm.config,vm.offline,foreground) { if(vm.user!=null && foreground) { while(true) { delay(vm.config.int("refreshSeconds")*1000L);vm.automaticRefresh() } } }
   fun go(path: String) {
    nav.navigate(path) {
-    popUpTo(Route.Home.path) { saveState = false }
+    popUpTo(start) { saveState = false }
     launchSingleTop = true
     restoreState = false
    }
@@ -63,24 +66,30 @@ fun levelColor(l:Level)=when(l) { Level.NORMAL->Color(0xFF167449);Level.WARNING-
   if(vm.user==null) { LoginScreen(vm);return@MaterialTheme }
   ModalNavigationDrawer(drawerState=drawer,drawerContent={ ModalDrawerSheet {
    Spacer(Modifier.height(20.dp));Text("CloroApp",Modifier.padding(20.dp),style=MaterialTheme.typography.titleLarge)
-   destinations.forEach { d -> NavigationDrawerItem(label={Text(d.title)},selected=route==d.path,onClick={go(d.path);scope.launch { drawer.close() }}) }
+   drawerItems.forEach { d -> NavigationDrawerItem(label={Text(d.title)},selected=route==d.path,onClick={go(d.path);scope.launch { drawer.close() }}) }
    TextButton(onClick={ vm.logout(); scope.launch { drawer.close() } }) { Text("Cerrar sesión") }
   } }) {
-   Scaffold(topBar={TopAppBar(title={Text("CloroApp · ${vm.role}")},navigationIcon={TextButton(onClick={scope.launch {drawer.open()}}){Text("Menú")}},actions={TextButton(onClick=vm::refresh,enabled=!vm.busy,modifier=Modifier.heightIn(min=48.dp)){Text("Actualizar")}})},
+   Scaffold(topBar={TopAppBar(title={Text(vm.role, maxLines=1,style=MaterialTheme.typography.titleMedium)},navigationIcon={TextButton(onClick={scope.launch {drawer.open()}}){Text("Menú")}},actions={TextButton(onClick=vm::refresh,enabled=!vm.busy,modifier=Modifier.heightIn(min=48.dp)){Text("Actualizar")}})},
     bottomBar={if(width==WindowWidthSizeClass.Compact)NavigationBar { destinations.forEach { d -> NavigationBarItem(selected=route==d.path,onClick={go(d.path)},icon={PageIcon(d)},label={Text(if(d==Route.Settings)"Ajustes" else d.title)}) } }}) { padding ->
     Row(Modifier.padding(padding).fillMaxSize()) {
      if(width!=WindowWidthSizeClass.Compact)NavigationRail { destinations.forEach { d -> NavigationRailItem(selected=route==d.path,onClick={go(d.path)},icon={PageIcon(d)},label={Text(if(d==Route.Settings)"Ajustes" else d.title)}) } }
      Column(Modifier.weight(1f)) {
-      Text(if (vm.demo) "Demostración local · Datos de ejemplo" else "Conectado · Servicios CloroApp",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
-      Text("${if(vm.offline)"Sin conexión" else if(vm.demo)"Guardado en este teléfono" else "Datos compartidos"} · ${date(vm.data.synced)}",Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
-      if(vm.busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-      if(vm.message.isNotBlank())Text(vm.message,Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.bodySmall,color=if(vm.isError) MaterialTheme.colorScheme.error else teal)
-      NavHost(navController=nav,startDestination=Route.Home.path,modifier=Modifier.weight(1f)) {
+      Text(if (vm.demo) "Demostración local · Datos de ejemplo" else "CloroApp · ${vm.user?.name}",Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.labelSmall)
+      if(!admin) Text("${if(vm.offline)"Sin conexión" else if(vm.demo)"Guardado en este teléfono" else "Datos compartidos"} · ${date(vm.data.synced)}",Modifier.padding(horizontal=16.dp,vertical=4.dp),style=MaterialTheme.typography.labelSmall)
+      Feedback(vm)
+      NavHost(navController=nav,startDestination=start,modifier=Modifier.weight(1f),
+          enterTransition={fadeIn()+slideInHorizontally { it/12 }},exitTransition={fadeOut()},
+          popEnterTransition={fadeIn()},popExitTransition={fadeOut()+slideOutHorizontally { it/12 }}) {
+       composable(Route.Users.path) { UserAdministration(vm) }
+       composable(Route.Profile.path) { ProfileScreen(vm) }
        composable(Route.Home.path) { Home(vm,width) { go(Route.Detail.forPoint(it)) } }
        composable(Route.Points.path) { Points(vm) { go(Route.Detail.forPoint(it)) } }
        composable(Route.Alerts.path) { Alerts(vm) { go(Route.Detail.forPoint(it)) } }
        composable(Route.Reports.path) { ReportsScreen(vm) }
-       composable(Route.Settings.path) { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { Settings(vm,requestPermission) } }
+       composable(Route.Settings.path) { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+        OutlinedButton({ go(Route.Profile.path) }) { Text("Mi perfil") }
+        Settings(vm,requestPermission)
+       } }
        composable(Route.Detail.path) { e -> val id=e.arguments?.getString("id") ?: "";key(id) { Detail(vm,id) { nav.popBackStack() } } }
       }
      }
