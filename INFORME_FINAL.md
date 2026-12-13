@@ -1,3 +1,5 @@
+> **Archivo histórico de evaluaciones previas.** Para la EFT DSY1105 consulta la matriz vigente y la verificación técnica en la documentación del proyecto. Los resultados y comandos originales de este archivo pertenecen a otra revisión.
+
 # Informe final · CloroApp 2.2
 
 Eduardo Aguirre Flores y Belén Conalef · DSY1105 · Duoc UC · 29 de noviembre de 2026

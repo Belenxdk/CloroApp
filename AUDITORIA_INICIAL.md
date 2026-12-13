@@ -1,3 +1,5 @@
+> **Archivo histórico de evaluaciones previas.** Para la EFT DSY1105 consulta la matriz vigente y la verificación técnica en la documentación del proyecto. Los resultados y comandos originales de este archivo pertenecen a otra revisión.
+
 # Auditoría inicial
 
 Base de trabajo `origin/appFuncional` (`0df414d`). El espacio estaba vacío y se clonó el repositorio. El checkout original `main` estaba limpio. Se creó `evaluaciones-4-5` sin publicar cambios.

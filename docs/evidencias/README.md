@@ -1,3 +1,5 @@
+> **Archivo histórico de evaluaciones previas.** Para la EFT DSY1105 consulta la matriz vigente y la verificación técnica en la documentación del proyecto. Los resultados y comandos originales de este archivo pertenecen a otra revisión.
+
 # Evidencias de ejecución
 
 - `api-h2.txt` y `api-mysql.txt` registran las solicitudes y respuestas HTTP del flujo completo. Los puntos de prueba y las mediciones se crearon durante cada ejecución.
