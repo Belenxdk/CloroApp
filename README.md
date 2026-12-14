@@ -89,3 +89,20 @@ El script ejecuta `apksigner verify --verbose --print-certs` y copia el APK a `b
 - La cola offline funciona con una sesión iniciada. El primer login o el login posterior a un cierre de sesión requiere conexión. Los tokens de Identidad caducan a las ocho horas o con el reinicio del servicio.
 - La sincronización es periódica con la aplicación visible. Las notificaciones corresponden a alertas observadas por la app. Las fotos se comparten por acción explícita y se asocian al punto.
 - Los escenarios escolares y los resultados de ejecución se documentan en [la matriz](MATRIZ_RUBRICA.md), [el informe](INFORME_FINAL.md) y [la guía de defensa](docs/defensa/GUIA_DEFENSA.md). La planificación para Trello está en [docs/TRELLO.md](docs/TRELLO.md).
+
+## APK firmado y llave JKS
+
+- APK firmado: `CloroApp-2.2.apk`, en la raíz del repositorio.
+- Llave de firma: `CloroApp-academica.jks`, en la raíz del repositorio. Alias `cloro-academic`.
+- Se generó con `keytool` y se firmó con `.\scripts\CloroApp.ps1 -Accion Firma -HttpAcademico`. La firma se verificó con `apksigner verify`.
+- Las contraseñas se entregan por separado al docente.
+
+## Endpoints
+
+- Propios (Identidad y Control): listado, permisos y ejemplos en [docs/API.md](docs/API.md).
+- Externo: Open-Meteo, para el clima de la ubicación capturada.
+
+## Evidencia de trabajo colaborativo
+
+- Commits por persona: pestaña Commits y pestaña Insights, sección Contributors, de este repositorio.
+- Planificación de tareas: [docs/TRELLO.md](docs/TRELLO.md).
